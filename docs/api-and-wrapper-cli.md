@@ -83,14 +83,17 @@ Important `SkillProject` fields:
 | `import_name` | Import package that contains the bundled skill files. |
 | `version` | Version recorded in install manifests and shown by wrapper CLIs. Keep it aligned with the package version. |
 | `skill_name` | Installed skill directory name and default discoverability trigger. |
-| `description` | Text used in default discoverability hook blocks. |
+| `description` | Skill description for selection lists; not copied into agent instructions. |
 | `bundled_skill_path` | Package-relative bundled skill directory. Required for packaged skill resources unless `bundled_skill_source` is set. |
 | `bundled_skill_source` | Optional filesystem directory for tests or custom development tooling. |
 | `pypi_project_name` | Optional PyPI project name when it differs from `package_name`. |
-| `hook_blocks` | Optional per-agent custom discoverability blocks keyed by `codex`, `claude`, `gemini`, or `antigravity`. |
+| `installer_config` | Optional `InstallerConfig` with per-agent `instructions` and runtime hooks. Instructions blocks require an explicit per-agent config. |
 | `manifest_package_aliases` | Optional old package names accepted when migrating existing installs. |
 | `declared_skill_name` | Optional name declared in `SKILL.md` frontmatter. Leave unset; the installer reads it from the bundled payload and warns when it disagrees with `skill_name`. |
 | `marker_slug_override` | Optional discoverability marker slug for preserving hook markers during renames. |
+
+The former `hook_blocks` field is removed. Provide per-agent `instructions`
+in `agent-skill-installer.yaml` or `installer_config` instead.
 
 ## Python API
 
