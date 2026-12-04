@@ -11,7 +11,7 @@ publish it as a Python package.
 
 The same skill payload can target all four runtimes. Keep the shared
 instructions in `SKILL.md`; use `agent-skill-installer.yaml` only when a target
-needs different discoverability text or native hook fields.
+needs an instructions block or native hook fields.
 
 Gemini CLI and Antigravity integrations are **experimental**. See
 [Installing Skills](installing-skills.md) for their testing status.
@@ -89,9 +89,9 @@ version: 0.1.0
 Instructions for the agent go here.
 ```
 
-`name` becomes the default installed skill directory name. `description` becomes
-the fallback discoverability text. `version` is recorded in the internal install
-manifest. All three fields are optional for the installer; if they are omitted,
+`name` becomes the default installed skill directory name. `description` is used
+in skill selection lists, not copied into agent instructions. `version` is
+recorded in the internal install manifest. All three fields are optional for the installer; if they are omitted,
 the installer uses the source name, package name, selected version, or a
 generated description as appropriate. Some agents may require frontmatter fields
 for their own skill discovery, so published Codex skills should include valid
@@ -100,7 +100,7 @@ for their own skill discovery, so published Codex skills should include valid
 ## Optional Installer Config
 
 `agent-skill-installer.yaml` is optional. Put it next to `SKILL.md` when you
-want to customize the discoverability block written to `AGENTS.md`,
+want to provide an instructions block for `AGENTS.md`,
 `CLAUDE.md`, `GEMINI.md`, or Antigravity rule files, or install supported agent
 runtime hooks.
 
@@ -159,10 +159,12 @@ installer:
                 timeout: 30
 ```
 
-When this file is omitted, the installer writes a default discoverability block
-using the skill name and description. The default trigger text is `$<skill_name>`
-for Codex, `/<skill_name>` for Claude Code, and skill activation by name
-(`Activate the \`<skill_name>\` skill...`) for Gemini CLI and Antigravity.
+The installer writes an instructions block only when `installer.agents.<agent>.instructions`
+is configured for that target. Without it, the installer creates no instructions
+file or block, even when the config provides runtime hooks. On install or update,
+it removes any existing block with that skill's ASI markers and preserves content
+outside the block. It deletes an empty instructions file only when ASI created it.
+`SKILL.md` descriptions and invocation settings remain unchanged in the payload.
 
 ### Trigger Names
 
@@ -440,8 +442,9 @@ agent-skill-installer --no-ui install \
   --target-dir /path/to/test-repo
 ```
 
-Then inspect `/path/to/test-repo/.codex/skills/<skill_name>` and
-`/path/to/test-repo/AGENTS.md`. Local installs default to symlinks, so edits to
+Then inspect `/path/to/test-repo/.codex/skills/<skill_name>` and, if Codex
+instructions are configured, `/path/to/test-repo/AGENTS.md`. Local installs
+default to symlinks, so edits to
 the source skill directory are immediately visible from the installed skill
 path. Use `--copy` when you want to test the exact copied snapshot an installer
 would leave behind.

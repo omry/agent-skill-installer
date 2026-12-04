@@ -1,0 +1,1 @@
+Instructions blocks now require explicit per-agent installer configuration. Installing or updating a skill without configured instructions removes its old ASI-marked block and preserves unrelated content. The `--description` option and `SkillProject.hook_blocks` field are removed.

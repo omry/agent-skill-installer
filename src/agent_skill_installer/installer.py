@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from importlib import resources
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Callable, Iterable, Mapping
+from typing import Callable, Iterable
 from uuid import uuid4
 
 from json5.dumper import ModelDumper as Json5ModelDumper
@@ -76,7 +76,6 @@ class SkillProject:
     version: str
     skill_name: str
     description: str
-    hook_blocks: Mapping[str, str] = field(default_factory=dict)
     installer_config: InstallerConfig | None = None
     bundled_skill_path: str | None = None
     bundled_skill_source: Path | None = None
@@ -163,24 +162,7 @@ class SkillProject:
                 f"{instructions.body.rstrip()}\n"
                 f"{self.marker_end}\n"
             )
-        if agent in self.hook_blocks:
-            return self.hook_blocks[agent]
-        if agent in {"gemini", "antigravity"}:
-            return (
-                f"{self.marker_start}\n"
-                f"## {self.skill_name} Discoverability\n\n"
-                f"{self.description}\n\n"
-                f"Activate the `{self.skill_name}` skill when a prompt explicitly asks for this skill.\n"
-                f"{self.marker_end}\n"
-            )
-        trigger = f"${self.skill_name}" if agent == "codex" else f"/{self.skill_name}"
-        return (
-            f"{self.marker_start}\n"
-            f"## {self.skill_name} Discoverability\n\n"
-            f"{self.description}\n\n"
-            f"Use `{trigger}` when a prompt explicitly asks for this skill.\n"
-            f"{self.marker_end}\n"
-        )
+        return ""
 
 
 def load_packaged_installer_config(project: SkillProject) -> InstallerConfig | None:
@@ -383,6 +365,7 @@ class StagedInstall:
     runtime_hooks: RuntimeHookPlan | None
     skill_exists: bool
     result: InstallResult
+    created_hook_file: bool = False
     replacement: tuple[TargetSpec, dict[str, object], Path] | None = None
 
 
@@ -2342,7 +2325,10 @@ def is_empty_hook_content(
     stripped = text.strip()
     if not stripped:
         return True
-    if hook_frontmatter is not None and stripped == hook_frontmatter.strip():
+    if (
+        hook_frontmatter is not None
+        and stripped.splitlines() == hook_frontmatter.strip().splitlines()
+    ):
         return True
     return False
 
@@ -3952,6 +3938,14 @@ def stage_install_target(
     previous_manifest_file = (
         None if previous_manifest_entry is None else previous_manifest_entry[1]
     )
+    if not spec.hook_block and previous_manifest is not None:
+        marker_start = previous_manifest.get("hook_marker_start")
+        marker_end = previous_manifest.get("hook_marker_end")
+        spec = replace(
+            spec,
+            marker_start=marker_start if isinstance(marker_start, str) else spec.marker_start,
+            marker_end=marker_end if isinstance(marker_end, str) else spec.marker_end,
+        )
     runtime_hooks: RuntimeHookPlan | None = None
     previous_version = manifest_package_version(previous_manifest)
     package_version = (
@@ -3994,7 +3988,10 @@ def stage_install_target(
         github_archive_path=github_archive_path,
         github_source=github_source,
     )
-    validate_antigravity_rule_activation(spec)
+    if spec.hook_block:
+        validate_antigravity_rule_activation(spec)
+    else:
+        plan_uninstall_hook(spec)
     if skill_exists and previous_manifest is None and not force:
         raise InstallerError(
             f"refusing to replace unowned skill directory: {spec.skill_dir}"
@@ -4018,7 +4015,7 @@ def stage_install_target(
     created_hook_file = bool(
         previous_created_hook_file is True
         or sibling_created_hook_file
-        or (previous_created_hook_file is None and not spec.hook_path.exists())
+        or (spec.hook_block and not spec.hook_path.exists())
     )
 
     staging_created_dirs = missing_parent_dirs(spec.skill_dir)
@@ -4103,10 +4100,11 @@ def stage_install_target(
             ),
         )
 
-        for directory in missing_parent_dirs(spec.hook_path):
-            if directory not in staging_created_dirs:
-                staging_created_dirs.append(directory)
-        remember_created_dirs(created_dirs, spec.hook_path)
+        if spec.hook_block:
+            for directory in missing_parent_dirs(spec.hook_path):
+                if directory not in staging_created_dirs:
+                    staging_created_dirs.append(directory)
+            remember_created_dirs(created_dirs, spec.hook_path)
         if installed_is_symlink:
             staged_sidecar_manifest_path = (
                 staging_root / project.sidecar_manifest_name
@@ -4182,6 +4180,7 @@ def stage_install_target(
         runtime_hooks=runtime_hooks,
         skill_exists=skill_exists,
         result=result,
+        created_hook_file=created_hook_file,
         replacement=replacement,
     )
 
@@ -4280,7 +4279,10 @@ def commit_staged_installs(staged_installs: Iterable[StagedInstall]) -> list[Ins
                 sidecar_swapped.add(staged.sidecar_manifest_path)
 
         for staged in staged_list:
-            install_hook(staged.spec)
+            if staged.spec.hook_block:
+                install_hook(staged.spec)
+            else:
+                uninstall_hook(staged.spec, delete_if_empty=staged.created_hook_file)
             current_manifest = (
                 staged.sidecar_manifest_path
                 if staged.staged_sidecar_manifest_path is not None

@@ -69,9 +69,7 @@ def test_demo_installer_example_installs_and_uninstalls(tmp_path: Path) -> None:
     assert "Installed demo-agent-skill 0.1.0 to Codex repo:" in install.stdout
     skill_dir = repo / ".codex" / "skills" / "demo-agent-skill"
     assert "Demo Agent Skill" in skill_dir.joinpath("SKILL.md").read_text()
-    hook = repo.joinpath("AGENTS.md").read_text()
-    assert "<!-- DEMO-AGENT-SKILL-DISCOVERABILITY-START -->" in hook
-    assert "Use this demo skill" in hook
+    assert not repo.joinpath("AGENTS.md").exists()
 
     uninstall = run_example(
         [
@@ -237,9 +235,7 @@ def test_api_install_example_installs_and_uninstalls(tmp_path: Path) -> None:
     )
     skill_dir = repo / ".codex" / "skills" / "api-demo-agent-skill"
     assert "API Demo Agent Skill" in skill_dir.joinpath("SKILL.md").read_text()
-    hook = repo.joinpath("AGENTS.md").read_text()
-    assert "<!-- API-DEMO-AGENT-SKILL-DISCOVERABILITY-START -->" in hook
-    assert "Use this API demo skill" in hook
+    assert not repo.joinpath("AGENTS.md").exists()
 
     uninstall = run_example(
         [
@@ -284,9 +280,7 @@ def test_api_install_example_installs_and_uninstalls(tmp_path: Path) -> None:
     )
     gemini_skill_dir = repo / ".gemini" / "skills" / "api-demo-agent-skill"
     assert "API Demo Agent Skill" in gemini_skill_dir.joinpath("SKILL.md").read_text()
-    assert "<!-- API-DEMO-AGENT-SKILL-DISCOVERABILITY-START -->" in repo.joinpath(
-        "GEMINI.md"
-    ).read_text()
+    assert not repo.joinpath("GEMINI.md").exists()
 
     gemini_uninstall = run_example(
         [
@@ -332,9 +326,7 @@ def test_api_install_example_installs_and_uninstalls(tmp_path: Path) -> None:
     ag_skill_dir = repo / ".agents" / "skills" / "api-demo-agent-skill"
     ag_rule = repo / ".agents" / "rules" / "api-demo-agent-skill.md"
     assert "API Demo Agent Skill" in ag_skill_dir.joinpath("SKILL.md").read_text()
-    rule_text = ag_rule.read_text()
-    assert rule_text.startswith("---\ntrigger: always_on\n---\n")
-    assert "<!-- API-DEMO-AGENT-SKILL-DISCOVERABILITY-START -->" in rule_text
+    assert not ag_rule.exists()
 
     antigravity_uninstall = run_example(
         [

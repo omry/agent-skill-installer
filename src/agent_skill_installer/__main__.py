@@ -143,7 +143,6 @@ COMMAND_FIELDS = [
     *INSTALL_SOURCE_FIELDS,
     *TARGET_FIELDS,
     *UNINSTALL_FIELDS,
-    "description",
 ]
 SOURCE_SKILL_ALL = "__agent_skill_installer_all_source_skills__"
 PromptStep = Callable[[Sequence[str], Callable[[], object]], object]
@@ -254,10 +253,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="SRC:DST",
         help="Include source skill SRC and install it as DST. Repeatable.",
-    )
-    install.add_argument(
-        "--description",
-        help="Override the default discoverability description.",
     )
     source = install.add_mutually_exclusive_group()
     source.add_argument(
@@ -513,10 +508,6 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
         parts.extend(["--skill-name", skill_name])
     elif skill_name:
         parts.extend(["--skill-name", skill_name])
-    description = getattr(args, "description", None)
-    if command == "install" and description:
-        parts.extend(["--description", description])
-
     agent = getattr(args, "agent", None) or TARGET_ALL
     repo_target = bool(getattr(args, "repo_target", False))
     scope = getattr(args, "scope", None) or ("dir" if repo_target else "global")
@@ -544,7 +535,6 @@ def ensure_arg_defaults(args: argparse.Namespace) -> None:
         "enable_gemini_hooks": False,
         "enable_antigravity_hooks": False,
         "skill_name": None,
-        "description": None,
         "pypi_package": None,
         "pypi_version": None,
         "wheel_file": None,
@@ -2501,7 +2491,6 @@ def project_from_skill_text(
     source_dir: Path | None = None,
     installer_config: InstallerConfig | None = None,
     skill_name: str | None = None,
-    description: str | None = None,
     pypi_project_name: str | None = None,
     source_skill_path: str | None = None,
 ) -> SkillProject:
@@ -2514,7 +2503,7 @@ def project_from_skill_text(
         version=metadata.get("version") or version,
         skill_name=resolved_name,
         cli_name="agent-skill-installer",
-        description=description or description_from_skill_text(skill_text, resolved_name),
+        description=description_from_skill_text(skill_text, resolved_name),
         installer_config=installer_config or InstallerConfig(),
         bundled_skill_source=source_dir,
         pypi_project_name=pypi_project_name,
@@ -2551,7 +2540,6 @@ def read_skill_project_from_dir(
     fallback_name: str,
     version: str,
     skill_name: str | None = None,
-    description: str | None = None,
     source_skill_path: str | None = None,
 ) -> SkillProject:
     skill_file = source / "SKILL.md"
@@ -2567,7 +2555,6 @@ def read_skill_project_from_dir(
         source_dir=source,
         installer_config=config,
         skill_name=skill_name,
-        description=description,
         source_skill_path=source_skill_path,
     )
 
@@ -2598,7 +2585,6 @@ def read_local_projects(args: argparse.Namespace) -> list[SkillProject]:
                 fallback_name=fallback_name,
                 version="local",
                 skill_name=legacy_target_skill_name(args),
-                description=args.description,
                 source_skill_path=(
                     source.name if source.parent == selected_source else None
                 ),
@@ -2616,7 +2602,6 @@ def read_local_projects(args: argparse.Namespace) -> list[SkillProject]:
             source=source,
             fallback_name=source.name,
             version="local",
-            description=args.description,
             source_skill_path=source.name,
         )
         for source in child_skills
@@ -2782,7 +2767,6 @@ def read_github_projects(
                     skill_name=(
                         legacy_target_skill_name(args) if len(prefixes) == 1 else None
                     ),
-                    description=args.description,
                     source_skill_path=(
                         None
                         if not skill_prefix.parts
@@ -2925,8 +2909,7 @@ def read_pypi_projects(
                 version=metadata.get("version") or wheel_version,
                 skill_name=target_name,
                 cli_name="agent-skill-installer",
-                description=args.description
-                or description_from_skill_text(skill_text, target_name),
+                description=description_from_skill_text(skill_text, target_name),
                 installer_config=config or InstallerConfig(),
                 bundled_skill_path=bundled_skill_path,
                 pypi_project_name=package_name,

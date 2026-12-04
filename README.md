@@ -9,8 +9,8 @@
 `agent-skill-installer` installs agent skills for Codex, Claude Code, Gemini CLI,
 and Antigravity from local skill directories, GitHub repositories, or PyPI
 wheels. It supports directory and global targets, can assert directory targets
-are Git or Sapling repositories with `--repo`, writes discoverability blocks into
-the target's instruction files, and records enough install state to safely
+are Git or Sapling repositories with `--repo`, writes explicitly configured
+instructions blocks into the target's instruction files, and records enough install state to safely
 upgrade or uninstall skills it owns.
 
 ASI installs raw agent skills: directories containing `SKILL.md`. A Codex
@@ -35,6 +35,9 @@ Use one target, a comma-separated list, or `--agent all`:
 | `claude` | `.claude/skills` and `CLAUDE.md` | `~/.claude/skills` and `~/.claude/CLAUDE.md` | Not installed |
 | `gemini` (experimental) | `.gemini/skills` and `GEMINI.md` | `~/.gemini/skills` and `~/.gemini/GEMINI.md` | `.gemini/settings.json` |
 | `antigravity` (experimental) | `.agents/skills` and `.agents/rules/*.md` | `~/.gemini/config/skills` and `~/.gemini/config/rules/*.md` | `.agents/hooks.json` |
+
+Instructions files and rules are written only when the skill provides per-agent
+`instructions` in its installer config.
 
 The complete path matrix, target-home overrides, hook behavior, and uninstall
 ownership rules are in [Installing Skills](docs/installing-skills.md). Skill
