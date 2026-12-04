@@ -233,8 +233,12 @@ but SKILL.md frontmatter declares name: example-skill; the installer copies
 frontmatter as-is, so the installed skill keeps the declared name
 ```
 
-Use `--description` to override the default discoverability text when the skill
-does not provide its own installer config.
+Instructions blocks are installed only when the skill config provides
+`installer.agents.<agent>.instructions` for the selected target. Skills without
+those instructions do not create an instructions file or block. Installing or
+updating such a skill removes its existing ASI-marked block, while preserving
+unrelated content. Empty files are deleted only when ASI created them.
+The `--description` option has been removed; skill descriptions stay in `SKILL.md`.
 
 ## Replace An Installed Skill Under A New Name
 

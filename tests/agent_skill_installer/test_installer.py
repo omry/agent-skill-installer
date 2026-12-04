@@ -181,7 +181,20 @@ def invalid_skill_frontmatter() -> str:
     )
 
 
+def instructions_config(skill_name: str = "example-agent-skill") -> InstallerConfig:
+    agents = {}
+    for agent in ("codex", "claude", "gemini", "antigravity"):
+        if agent in {"gemini", "antigravity"}:
+            body = f"Activate the `{skill_name}` skill when a prompt explicitly asks for this skill."
+        else:
+            trigger = f"${skill_name}" if agent == "codex" else f"/{skill_name}"
+            body = f"Use `{trigger}` when a prompt explicitly asks for this skill."
+        agents[agent] = {"instructions": {"title": f"{skill_name} Discoverability", "body": body}}
+    return load_installer_config_text(json.dumps({"installer": {"agents": agents}}))
+
+
 def make_project(tmp_path: Path) -> SkillProject:
+    """Build a lifecycle-test skill with explicit per-agent instructions."""
     return SkillProject(
         package_name="example-agent-skill",
         import_name="example_agent_skill",
@@ -189,6 +202,7 @@ def make_project(tmp_path: Path) -> SkillProject:
         skill_name="example-agent-skill",
         description="Example agent skill for installer tests.",
         bundled_skill_path="skill",
+        installer_config=instructions_config(),
         bundled_skill_source=make_skill(tmp_path / "bundled-skill"),
     )
 
@@ -232,7 +246,7 @@ def make_root_skill_checkout(path: Path) -> Path:
     return path
 
 
-def make_skill_collection(path: Path) -> Path:
+def make_skill_collection(path: Path, *, instructions: bool = False) -> Path:
     path.mkdir()
     make_skill(
         path / "skill-one",
@@ -242,6 +256,13 @@ def make_skill_collection(path: Path) -> Path:
         path / "skill-two",
         text="---\nname: skill-two\ndescription: Second skill.\n---\n\ntwo\n",
     )
+    if instructions:
+        for skill in path.iterdir():
+            (skill / CONFIG_FILE_NAME).write_text(
+                "installer:\n  agents:\n    codex:\n      instructions:\n"
+                f"        title: {skill.name}\n"
+                "        body: Use this skill when explicitly requested.\n"
+            )
     return path
 
 
@@ -2305,6 +2326,7 @@ def test_project_can_override_discoverability_marker_slug(tmp_path: Path) -> Non
         description="Example agent skill for installer tests.",
         bundled_skill_source=make_skill(tmp_path / "bundled-skill"),
         marker_slug_override="EXAMPLE",
+        installer_config=instructions_config(),
     )
     repo = make_repo(tmp_path / "repo")
 
@@ -2324,6 +2346,7 @@ def test_generic_uninstall_uses_manifest_hook_markers(tmp_path: Path) -> None:
         description="Example agent skill for installer tests.",
         bundled_skill_source=make_skill(tmp_path / "bundled-skill"),
         marker_slug_override="EXAMPLE",
+        installer_config=instructions_config(),
     )
     repo = make_repo(tmp_path / "repo")
     Installer(project).install(["codex"], "repo", repo=repo)
@@ -3012,6 +3035,9 @@ def test_codex_uninstall_preflights_instruction_markers_before_runtime_hooks(
 installer:
   agents:
     codex:
+      instructions:
+        title: Example
+        body: Use this skill when explicitly requested.
       hooks:
         SessionStart:
           - hooks:
@@ -6440,7 +6466,7 @@ def test_generic_multi_skill_uninstall_cleans_up_after_creator_removed_first(
     tmp_path: Path,
     capsys,
 ) -> None:
-    source = make_skill_collection(tmp_path / "skills-root")
+    source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
 
     install_code = generic_main(
@@ -6510,7 +6536,7 @@ def test_generic_multi_skill_upgrade_propagates_sibling_hook_ownership(
     tmp_path: Path,
     capsys,
 ) -> None:
-    source = make_skill_collection(tmp_path / "skills-root")
+    source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
 
     install_code = generic_main(
@@ -6882,7 +6908,6 @@ def test_generic_complete_with_ui_prompts_for_source_skills(
         src_skills=None,
         all_src_skills=False,
         renames=None,
-        description=None,
         pypi_package=None,
         pypi_version=None,
         wheel_file=None,
@@ -6945,7 +6970,6 @@ def test_generic_multi_skill_install_does_not_commit_on_staging_failure(
         src_skills=None,
         all_src_skills=True,
         renames=None,
-        description=None,
         pypi_package=None,
         pypi_version=None,
         wheel_file=None,
@@ -6978,7 +7002,7 @@ def test_generic_multi_skill_install_reports_all_rollback_cleanup_failures(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    source = make_skill_collection(tmp_path / "skills-root")
+    source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
     from agent_skill_installer import installer as installer_module
 
@@ -7005,7 +7029,6 @@ def test_generic_multi_skill_install_reports_all_rollback_cleanup_failures(
         src_skills=None,
         all_src_skills=True,
         renames=None,
-        description=None,
         pypi_package=None,
         pypi_version=None,
         wheel_file=None,
@@ -9364,7 +9387,12 @@ def test_antigravity_invalid_utf8_rule_no_ui_cli_returns_exit_one(
             project=project,
         ) == 1
     output = capsys.readouterr()
-    assert "failed to read Antigravity rule file" in output.err
+    expected_error = (
+        "failed to read rule file as UTF-8"
+        if entrypoint == "generic"
+        else "failed to read Antigravity rule file"
+    )
+    assert expected_error in output.err
     assert str(rule_path) in output.err
     assert rule_path.read_bytes() == invalid_rule
     assert not (repo / ".agents" / "skills" / project.skill_name).exists()
@@ -9524,6 +9552,7 @@ installer:
             make_project(tmp_path),
             skill_name="unicode-description",
             description="Use café workflows.",
+            installer_config=InstallerConfig(),
         )
     repo = make_repo(tmp_path / "repo")
     rule_path = repo / ".agents" / "rules" / f"{project.skill_name}.md"
@@ -9555,7 +9584,7 @@ installer:
         assert "## Réglés" in first_text
         assert "Utilise café workflows." in first_text
     else:
-        assert "Use café workflows." in first_text
+        assert first_text == user_rule
 
     installer.install(["antigravity"], "dir", repo=repo)
     installer.uninstall(["antigravity"], "dir", repo=repo)
@@ -10463,6 +10492,7 @@ def test_replacement_refuses_invalid_or_absent_install(tmp_path: Path, old_name:
 
 def test_generic_replacement_requires_confirmation_and_old_name(tmp_path: Path, capsys) -> None:
     source = make_skill(tmp_path / "source")
+    (source / CONFIG_FILE_NAME).write_text("installer:\n  agents:\n    claude:\n      instructions:\n        title: Example\n        body: Use this skill when explicitly requested.\n")
     target = tmp_path / "target"
     target.mkdir()
     base = ["--no-ui", "install", "--skill-path", str(source), "--copy", "--agent", "claude", "--scope", "dir", "--target-dir", str(target)]
@@ -10508,6 +10538,9 @@ def test_replacement_rollback_preserves_old_runtime_hooks_and_source(
 installer:
   agents:
     codex:
+      instructions:
+        title: Example
+        body: Use this skill when explicitly requested.
       hooks:
         SessionStart:
           - hooks:
