@@ -1,14 +1,142 @@
+from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import textwrap
+import time
+from urllib.error import HTTPError, URLError
+import urllib.request
 
 import pytest
 
 
 WORKFLOW = Path(__file__).parents[2] / ".github/workflows/publish.yml"
+
+
+@pytest.fixture
+def verify_pypi(tmp_path, monkeypatch):
+    """Run the release job's actual verification code with a simulated clock."""
+    workflow = WORKFLOW.read_text()
+    step = workflow.split("      - name: Verify PyPI artifact provenance\n", 1)[1]
+    code = textwrap.dedent(step.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VERSION", "0.7.0")
+    monkeypatch.setenv("COMMIT", "a" * 40)
+    Path("dist").mkdir()
+    for name in ("pkg.whl", "pkg.tar.gz"):
+        Path("dist", name).write_bytes(name.encode())
+
+    def run(responses):
+        elapsed = 0
+
+        def sleep(seconds):
+            nonlocal elapsed
+            assert seconds > 0
+            elapsed += seconds
+            assert elapsed <= 600
+
+        def fetch(url, timeout):
+            assert url == "https://pypi.org/pypi/agent-skill-installer/0.7.0/json"
+            assert 0 < timeout <= min(30, 600 - elapsed)
+            response = next(responses)
+            if isinstance(response, int):
+                raise HTTPError(url, response, "test", {}, None)
+            if isinstance(response, Exception):
+                raise response
+            if isinstance(response, bytes):
+                body = response
+            else:
+                files = [
+                    {"filename": name, "digests": {"sha256": sha256(data).hexdigest()}}
+                    for name, data in response.items()
+                ]
+                body = json.dumps({"urls": files}).encode()
+            return BytesIO(body)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(urllib.request, "urlopen", fetch)
+            patch.setattr(time, "monotonic", lambda: elapsed)
+            patch.setattr(time, "sleep", sleep)
+            exec(code, {})
+        return elapsed
+
+    return run
+
+
+def test_pypi_propagation_after_upload(verify_pypi):
+    wheel = {"pkg.whl": b"pkg.whl"}
+    complete = {**wheel, "pkg.tar.gz": b"pkg.tar.gz"}
+    responses = [404] * 13 + [
+        408, 429, 503, TimeoutError(), URLError("reset"), {}, wheel, complete
+    ]
+    assert verify_pypi(iter(responses)) > 60
+    assert verify_pypi(iter([complete])) == 0
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        b'{"urls":[',
+        b"{}",
+        b'{"urls":[{"filename":"pkg.whl","digests":{}}]}',
+    ],
+)
+def test_pypi_retries_incomplete_metadata(verify_pypi, response):
+    complete = {"pkg.whl": b"pkg.whl", "pkg.tar.gz": b"pkg.tar.gz"}
+    assert verify_pypi(iter([response, complete])) == 10
+
+
+@pytest.mark.parametrize("response", [{"pkg.whl": b"changed"}, {"extra.whl": b"extra"}])
+def test_pypi_mismatch_fails_immediately(verify_pypi, response):
+    with pytest.raises(SystemExit, match="do not match"):
+        verify_pypi(iter([response]))
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        b'{"urls":[{"filename":"extra.whl"},{"filename":"pkg.whl","digests":{}}]}',
+        b'{"urls":[{"filename":"pkg.whl","digests":{"sha256":"wrong"}},{"filename":"pkg.tar.gz","digests":{}}]}',
+    ],
+)
+def test_pypi_incomplete_metadata_does_not_hide_mismatch(verify_pypi, response):
+    with pytest.raises(SystemExit, match="do not match"):
+        verify_pypi(iter([response]))
+
+
+def test_pypi_permanent_http_error_fails_immediately(verify_pypi):
+    with pytest.raises(HTTPError, match="403"):
+        verify_pypi(iter([403]))
+
+
+@pytest.mark.parametrize(
+    "response, reason",
+    [
+        (404, "HTTP 404"),
+        ({"pkg.whl": b"pkg.whl"}, "pkg.tar.gz"),
+        (b'{"urls":[', "incomplete JSON"),
+        (b"{}", "incomplete metadata"),
+        (b'{"urls":[{"filename":"pkg.whl","digests":{}}]}', "incomplete metadata"),
+    ],
+)
+def test_pypi_visibility_timeout_names_recovery_commit(verify_pypi, response, reason):
+    with pytest.raises(SystemExit) as error:
+        verify_pypi(iter([response] * 100))
+    message = str(error.value)
+    assert reason in message
+    assert f"python tools/release.py version=0.7.0 commit={'a' * 40} publish=true" in message
+
+
+def test_pypi_verification_precedes_tagging():
+    workflow = WORKFLOW.read_text()
+    upload = workflow.index("uses: pypa/gh-action-pypi-publish")
+    verify = workflow.index("- name: Verify PyPI artifact provenance")
+    tag = workflow.index("- name: Create immutable release tag")
+    assert upload < verify < tag
+    assert "Wait for PyPI visibility" not in workflow[upload:verify]
 
 
 def test_conflicting_tag_is_checked_before_pypi_upload() -> None:
