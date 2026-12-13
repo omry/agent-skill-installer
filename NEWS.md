@@ -2,6 +2,13 @@
 
 <!-- TOWNCRIER -->
 
+## Agent Skill Installer 0.7.0 (2026-12-13)
+
+
+### API changes and deprecations
+
+- Use `--rev` to install a committed local Git or Sapling snapshot. Add `--build-from-source` to a GitHub or local revision install to build declared companions from the same commit.
+  GitHub companion package requirements now exclude local paths and direct source references. ([#64](https://github.com/omry/agent-skill-installer/issues/64))
 ## Agent Skill Installer 0.6.0 (2026-12-04)
 
 
