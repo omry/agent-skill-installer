@@ -1966,6 +1966,75 @@ def test_copy_pypi_wheel_skill_extracts_only_bundled_skill(tmp_path: Path) -> No
     assert not (skill_dir / f"{project.import_name}-1.2.3.dist-info").exists()
 
 
+@pytest.mark.parametrize(
+    ("last_member", "exit_code", "expected_error"),
+    [
+        ("---\nname: example-agent-skill\n---\nlast member\n", 0, None),
+        (
+            "---\nname: [broken\n---\nlast member\n",
+            1,
+            "invalid SKILL.md YAML frontmatter",
+        ),
+    ],
+)
+def test_generic_wheel_install_uses_last_duplicate_skill_md(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    last_member: str,
+    exit_code: int,
+    expected_error: str | None,
+) -> None:
+    project = make_project(tmp_path)
+    first_member = (
+        "---\nname: example-agent-skill\ndescription: Example skill.\n---\n"
+        "first member\n"
+    )
+    wheel = make_skill_wheel(
+        tmp_path / "example.whl",
+        project,
+        skill_text=first_member,
+    )
+    with zipfile.ZipFile(wheel, "a") as archive:
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr(
+                f"{project.wheel_skill_prefix.as_posix()}/SKILL.md",
+                last_member,
+            )
+    repo = make_repo(tmp_path / "repo")
+    patch_generic_pypi_build(monkeypatch, wheel, "2.0.0")
+
+    result = generic_main(
+        [
+            "install",
+            "--pypi-package",
+            "example-agent-skill==2.0.0",
+            "--agent",
+            "codex",
+            "--scope",
+            "repo",
+            "--target-dir",
+            str(repo),
+            "--home",
+            str(tmp_path / "home"),
+        ]
+    )
+    output = capsys.readouterr()
+    skill_file = repo / ".codex/skills/example-agent-skill/SKILL.md"
+
+    assert result == exit_code
+    if expected_error is None:
+        message = (
+            "warning: SKILL.md for 'example-agent-skill' has missing or invalid "
+            "metadata (description)."
+        )
+        assert output.err.count(message) == 1
+        assert skill_file.read_text() == last_member
+    else:
+        assert expected_error in output.err
+        assert not skill_file.exists()
+
+
 def test_copy_pypi_wheel_skill_honors_payload_file_selection(tmp_path: Path) -> None:
     project = replace(
         make_project(tmp_path),
@@ -7291,7 +7360,7 @@ installer:
     output = capsys.readouterr()
 
     assert exit_code == 0
-    assert output.err == ""
+    assert "SKILL.md for 'demo' has missing or invalid metadata (name, description)" in output.err
     skill_dir = repo / ".codex" / "skills" / "demo"
     assert sorted(
         path.relative_to(skill_dir).as_posix()
@@ -7690,6 +7759,46 @@ def test_generic_console_installs_local_wheel_file(
     assert load_recent_pypi_packages(home) == []
 
 
+def test_generic_console_wheel_falls_back_for_escaped_blank_name(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    project = make_project(tmp_path)
+    text = '---\nname: "\\t"\ndescription: Example skill.\n---\n\nWheel body\n'
+    wheel = make_skill_wheel(
+        tmp_path / "example_agent_skill-1.2.3-py3-none-any.whl",
+        project,
+        skill_text=text,
+    )
+    repo = make_repo(tmp_path / "repo")
+
+    exit_code = generic_main(
+        [
+            "install",
+            "--wheel-file",
+            str(wheel),
+            "--agent",
+            "codex",
+            "--scope",
+            "repo",
+            "--target-dir",
+            str(repo),
+            "--home",
+            str(tmp_path / "home"),
+        ]
+    )
+    output = capsys.readouterr()
+
+    assert exit_code == 0
+    message = (
+        "warning: SKILL.md for 'example-agent-skill' has missing or invalid "
+        "metadata (name)."
+    )
+    assert output.err.count(message) == 1
+    skill_file = repo / ".codex/skills/example-agent-skill/SKILL.md"
+    assert skill_file.read_text() == text
+
+
 WHEELHOUSE_CONFIG = """
 installer:
   external_wheels:
@@ -7941,18 +8050,100 @@ def test_generic_install_warns_when_skill_name_overrides_frontmatter_name(
     )
 
 
-def test_generic_install_does_not_warn_for_skill_without_frontmatter_name(
+@pytest.mark.parametrize(
+    ("frontmatter", "fields", "installed_name"),
+    [
+        (None, "name, description", "example"),
+        ("description: Example", "name", "example"),
+        ("name: example", "description", "example"),
+        ('name: "  "\ndescription: ""', "name, description", "example"),
+        ('name: "\\t"\ndescription: Example', "name", "example"),
+        ('name: ["one/two"]\ndescription: Example', "name", "example"),
+        ("name: example\ndescription: [one, two]", "description", "example"),
+        # Warnings should not change existing destination names.
+        ("name: 123\ndescription: false", "name, description", "123"),
+        ("name: null\ndescription: Example", "name", "null"),
+    ],
+)
+def test_install_warns_about_invalid_skill_metadata_without_changing_payload(
     tmp_path: Path,
     capsys,
+    frontmatter: str | None,
+    fields: str,
+    installed_name: str,
 ) -> None:
-    source = make_skill(tmp_path / "skill-source")
+    text = "Example body\n"
+    if frontmatter is not None:
+        text = f"---\n{frontmatter}\n---\n{text}"
+    source = make_skill(tmp_path / "example", text=text)
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = install_named_skill(source, repo, skill_name="example-agent-skill")
+    exit_code = install_named_skill(source, repo)
     output = capsys.readouterr()
 
     assert exit_code == 0
-    assert "warning:" not in output.err
+    message = (
+        f"warning: SKILL.md for '{installed_name}' has missing or invalid metadata "
+        f"({fields})."
+    )
+    assert output.err.count(message) == 1
+    assert "declares name:" not in output.err
+    assert (repo / ".claude/skills" / installed_name / "SKILL.md").read_text() == text
+
+
+def test_install_rejects_unsafe_explicit_skill_name(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    source = make_named_skill(tmp_path / "example", name="example")
+    repo = make_repo(tmp_path / "repo")
+
+    exit_code = install_named_skill(source, repo, skill_name="../unsafe")
+    output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "invalid skill name" in output.err
+    assert not (repo / ".claude" / "skills" / "unsafe").exists()
+
+
+def test_install_rejects_unsafe_declared_skill_name(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    source = make_skill(
+        tmp_path / "example",
+        text=(
+            "---\nname: ../unsafe\ndescription: Example skill.\n---\n\n"
+            "# Example\n"
+        ),
+    )
+    repo = make_repo(tmp_path / "repo")
+
+    exit_code = install_named_skill(source, repo)
+    output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "invalid skill name" in output.err
+    assert not (repo / ".claude" / "skills" / "unsafe").exists()
+
+
+def test_metadata_warning_once_per_skill_across_all_agents(tmp_path: Path, capsys) -> None:
+    source = make_skill_collection(tmp_path / "skills")
+    for skill in source.iterdir():
+        (skill / "SKILL.md").write_text(f"---\nname: {skill.name}\n---\n")
+    repo = make_repo(tmp_path / "repo")
+
+    exit_code = generic_main(
+        [
+            "--no-ui", "install", "--skill-path", str(source), "--all-src-skills",
+            "--agent", "all", "--scope", "repo", "--target-dir", str(repo),
+        ]
+    )
+    assert exit_code == 0
+    warnings = capsys.readouterr().err
+    for name in ("skill-one", "skill-two"):
+        message = f"SKILL.md for '{name}' has missing or invalid metadata (description)."
+        assert warnings.count(message) == 1
 
 
 def test_declared_skill_name_parses_yaml_frontmatter() -> None:
@@ -8027,7 +8218,7 @@ def test_wrapper_cli_install_warns_from_bundled_frontmatter(
     )
 
 
-def test_wrapper_cli_skips_warning_for_unread_remote_payload(
+def test_wrapper_cli_warns_from_downloaded_wheel_not_bundle(
     tmp_path: Path,
     monkeypatch,
     capsys,
@@ -8065,6 +8256,7 @@ def test_wrapper_cli_skips_warning_for_unread_remote_payload(
 
     assert exit_code == 0
     assert "declares name: declared-name" not in output.err
+    assert "missing or invalid metadata (name, description)" in output.err
 
 
 def test_wrapper_cli_warns_for_local_bundled_payload(
@@ -8105,7 +8297,7 @@ def test_wrapper_cli_editable_warns_from_checkout_not_bundle(
     (checkout / "skill" / "SKILL.md").write_text(
         "---\nname: checkout-name\ndescription: Checkout skill.\n---\n\n# Checkout\n"
     )
-    bundled = make_named_skill(tmp_path / "bundled", name="example-agent-skill")
+    bundled = make_skill(tmp_path / "bundled")
     project = replace(make_project(tmp_path), bundled_skill_source=bundled)
     repo = make_repo(tmp_path / "repo")
     monkeypatch.chdir(checkout)
@@ -8128,6 +8320,7 @@ def test_wrapper_cli_editable_warns_from_checkout_not_bundle(
 
     assert exit_code == 0
     assert "declares name: checkout-name" in output.err
+    assert "missing or invalid metadata" not in output.err
 
 
 def test_installs_reinstalls_force_replaces_and_uninstalls_gemini_repo_scope(

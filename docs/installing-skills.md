@@ -30,7 +30,10 @@ Codex distribution format with a `.codex-plugin/plugin.json` manifest. Plugins
 may bundle skills, MCP server configuration, app mappings, lifecycle hooks,
 marketplace metadata, screenshots, or icons.
 
-For the raw `SKILL.md` format itself, see [Codex's skill documentation](https://developers.openai.com/codex/skills).
+For every target, ASI warns when `SKILL.md` lacks a non-empty string for
+`name` or `description`. Installation continues, but agents may have trouble
+discovering the skill. Fix the [skill metadata](authoring-skills.md#skill-metadata)
+in the source. Invalid YAML still stops installation.
 
 ASI does not install a Codex plugin as a plugin. Point ASI directly at the
 bundled skill directory when you want to install a raw skill; ASI does not

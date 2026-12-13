@@ -2489,7 +2489,8 @@ def skill_metadata(skill_text: str) -> dict[str, str]:
             continue
         key = key.strip()
         if key in {"name", "description", "version"}:
-            metadata[key] = unquote_scalar(value)
+            scalar = unquote_scalar(value)
+            metadata[key] = scalar.strip() if key == "name" else scalar
     return metadata
 
 
@@ -2506,6 +2507,20 @@ def description_from_skill_text(skill_text: str, skill_name: str) -> str:
     return f"Use the {skill_name} agent skill."
 
 
+def generic_source_skill_name(
+    metadata: dict[str, str],
+    fallback_name: str,
+    declared_name: str | None,
+) -> str:
+    source_name = metadata.get("name") or fallback_name
+    try:
+        return normalize_skill_name(source_name)
+    except InstallerError:
+        if declared_name is not None:
+            raise
+        return normalize_skill_name(fallback_name)
+
+
 def project_from_skill_text(
     *,
     skill_text: str,
@@ -2518,7 +2533,12 @@ def project_from_skill_text(
     source_skill_path: str | None = None,
 ) -> SkillProject:
     metadata = skill_metadata(skill_text)
-    source_skill_name = normalize_skill_name(metadata.get("name") or fallback_name)
+    declared_name = declared_skill_name(skill_text)
+    source_skill_name = generic_source_skill_name(
+        metadata,
+        fallback_name,
+        declared_name,
+    )
     resolved_name = normalize_skill_name(skill_name or source_skill_name)
     return SkillProject(
         package_name=resolved_name,
@@ -2532,7 +2552,7 @@ def project_from_skill_text(
         pypi_project_name=pypi_project_name,
         source_skill_name=source_skill_name,
         source_skill_path=source_skill_path,
-        declared_skill_name=declared_skill_name(skill_text),
+        declared_skill_name=declared_name,
     )
 
 
@@ -2936,7 +2956,12 @@ def read_pypi_projects(
             if wheel_prefix_uses_package_fallback(prefix)
             else prefix.name
         )
-        source_name = normalize_skill_name(metadata.get("name") or fallback_name)
+        declared_name = declared_skill_name(skill_text)
+        source_name = generic_source_skill_name(
+            metadata,
+            fallback_name,
+            declared_name,
+        )
         target_name = (
             legacy_target_skill_name(args)
             if len(project_inputs) == 1
@@ -2955,7 +2980,7 @@ def read_pypi_projects(
                 pypi_project_name=package_name,
                 source_skill_name=source_name,
                 source_skill_path=prefix.as_posix() if prefix.parts else None,
-                declared_skill_name=declared_skill_name(skill_text),
+                declared_skill_name=declared_name,
             )
         )
     return projects
