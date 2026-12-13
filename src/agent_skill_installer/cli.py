@@ -3219,7 +3219,7 @@ def complete_with_ui(
             )
             if github_url == PROMPT_BACK:
                 continue
-            args.github_url = str(github_url).strip()
+            args.github_url = str(github_url).strip(" \t\r\n")
             if not args.github_url:
                 raise UsageError("GitHub URL must not be empty")
             continue
@@ -3548,13 +3548,11 @@ def require_noninteractive_args(args: argparse.Namespace) -> None:
             if not args.pypi_version:
                 raise UsageError("--pypi-version must not be empty")
         if args.github_url is not None:
-            args.github_url = args.github_url.strip()
+            args.github_url = args.github_url.strip(" \t\r\n")
             if not args.github_url:
                 raise UsageError("--github-url must not be empty")
-        if args.github_ref is not None:
-            args.github_ref = args.github_ref.strip()
-            if not args.github_ref:
-                raise UsageError("--github-ref must not be empty")
+        if args.github_ref is not None and not args.github_ref.strip():
+            raise UsageError("--github-ref must not be empty")
         if args.github_path is not None:
             args.github_path = args.github_path.strip()
             if not args.github_path:
@@ -3654,6 +3652,8 @@ def print_results(results: Sequence[InstallResult], *, verbose: bool = False) ->
     color = sys.stdout.isatty()
     for result in results:
         print(format_status_line(result, color=color))
+        if result.source_commit is not None:
+            print(f"  Source commit: {result.source_commit}")
         if result.action == "install" and result.runtime_hook_path is not None:
             if result.agent == "codex":
                 print("  Review and trust the installed Codex hooks with /hooks.")

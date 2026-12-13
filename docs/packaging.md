@@ -172,18 +172,20 @@ installer:
 `package` is the pip package spec and version contract. ASI runs
 `python -m pip wheel --no-deps --wheel-dir ...` for that spec, then copies only
 the declared `wheel_path` files into the installed skill at the matching
-`skill_path`. Every install source resolves that spec against the configured
-index except `--wheel-file`, which resolves it from the wheel's own directory;
-see below.
+`skill_path`. The default resolver uses the configured index. Local wheel
+installs and builds from a declared source directory are described below.
 
 For companion wheels, every platform wheel for the selected package should
 contain the same declared `wheel_path`. Pip resolves which wheel file applies to
 the current platform; ASI does not choose between platform-specific package
 names.
 
-`editable` is optional and only for local copied installs from a checkout. In
-that case, ASI builds a wheel from that relative path instead of resolving
-`package` from an index.
+`editable` is an optional build directory relative to the skill directory.
+Local working-copy installs with `--copy` use it automatically. GitHub and
+local `--rev` installs use it only with `--build-from-source`. The directory
+must stay inside the selected snapshot. For example, use `..` for a build
+at the repository root when the skill lives in `skill/`. ASI builds a regular
+wheel and copies the declared files. An editable skill symlink skips wheels.
 
 A `--wheel-file` install resolves companions from the directory holding the
 skill wheel rather than from an index, which lets an unpublished release ship
@@ -200,11 +202,16 @@ cannot overwrite another external wheel copy.
 installed. Use it only when the companion package intentionally shares the skill
 package version, for example `package: companion-client==${package.version}`.
 
-GitHub installs are intended for source skill directories. A GitHub source that
-also needs platform-specific companion wheels is not officially supported,
-because that workflow usually needs package build artifacts. Publish a
-wheel-packaged skill for users, or use a local editable install while
-developing.
+GitHub installs can build platform-specific companions when the snapshot
+contains each companion's declared `editable` build directory. Pass
+`--build-from-source` to allow those source builds. Build code runs with your
+permissions, so use this option only for a revision you trust. Companions
+without an `editable` directory still resolve from their package requirement.
+The build directory must exist inside the selected snapshot. Each companion
+build starts from a fresh copy of that snapshot.
+
+See [Installing Skills](installing-skills.md#install-sources) for revision
+selection, commit pinning, and the `--build-from-source` consent instructions.
 
 ## Binary Executables
 
