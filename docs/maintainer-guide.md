@@ -122,9 +122,18 @@ The workflow presents the protected `pypi` environment approval after a quick
 PyPI status check, while release validation runs separately. Already-published
 recovery runs skip that no-op approval. Approving early does not publish
 immediately: the approved job waits for the test matrix and verified build to
-succeed before using Trusted Publishing. After the version is visible on PyPI,
-the workflow creates `v<version>` at the exact release commit and creates the
+succeed before using Trusted Publishing.
+
+After upload, the workflow waits up to 10 minutes for PyPI to list all files
+for that version. It retries metadata reads on temporary failures or missing
+files. It never retries the upload. An unexpected filename or a different
+SHA-256 hash stops verification immediately. Only after all files match does
+the workflow create `v<version>` at the exact release commit and create the
 GitHub Release from that version's `NEWS.md` section.
+
+If verification times out, check that PyPI lists both the wheel and the source
+distribution. Once both appear, use the exact-commit recovery command printed
+in the failed step.
 
 Do not create or publish the GitHub Release manually before PyPI publishing
 succeeds.
