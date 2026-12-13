@@ -517,29 +517,17 @@ jobs:
           name: python-package-distributions
           path: dist/
 
-      - name: Wait for PyPI visibility
-        shell: bash
-        run: |
-          set -euo pipefail
-          pypi_url="https://pypi.org/pypi/agent-skill-installer/$VERSION/json"
-          for attempt in {1..12}; do
-            if curl --fail --silent --show-error "$pypi_url" >/dev/null; then
-              exit 0
-            fi
-            if [[ "$attempt" -lt 12 ]]; then
-              sleep 5
-            fi
-          done
-          echo "::error::agent-skill-installer $VERSION is not visible on PyPI"
-          exit 1
-
       - name: Verify PyPI artifact provenance
+        timeout-minutes: 11
         run: |
           python - <<'PY'
           from hashlib import sha256
+          from http.client import IncompleteRead
           import json
           import os
           from pathlib import Path
+          import time
+          from urllib.error import HTTPError
           from urllib.request import urlopen
 
           version = os.environ["VERSION"]
@@ -547,30 +535,70 @@ jobs:
               "https://pypi.org/pypi/agent-skill-installer/"
               f"{version}/json"
           )
-          with urlopen(url, timeout=30) as response:
-              release = json.load(response)
-
-          published = {
-              item["filename"]: item["digests"]["sha256"]
-              for item in release["urls"]
-          }
           local = {
               path.name: sha256(path.read_bytes()).hexdigest()
               for path in Path("dist").iterdir()
               if path.is_file()
           }
-          if local != published:
-              missing = sorted(local.keys() - published.keys())
-              unexpected = sorted(published.keys() - local.keys())
-              mismatched = sorted(
-                  name
-                  for name in local.keys() & published.keys()
-                  if local[name] != published[name]
-              )
+          if not local:
+              raise SystemExit("No local distributions to verify")
+
+          # PyPI may expose the version before all uploaded files are listed.
+          deadline = time.monotonic() + 600
+          while (remaining := deadline - time.monotonic()) > 0:
+              try:
+                  with urlopen(url, timeout=min(30, remaining)) as response:
+                      release = json.load(response)
+              except json.JSONDecodeError:
+                  reason = "incomplete JSON response"
+              except HTTPError as exc:
+                  if exc.code not in (404, 408, 429) and not 500 <= exc.code < 600:
+                      raise
+                  reason = f"HTTP {exc.code}"
+              except (OSError, IncompleteRead) as exc:
+                  reason = repr(exc)
+              else:
+                  files = release.get("urls")
+                  missing = set()
+                  if files is None:
+                      missing.add("urls")
+                  published = {}
+                  for item in files or []:
+                      filename = item.get("filename")
+                      digest = item.get("digests", {}).get("sha256")
+                      if filename is not None and (
+                          filename not in local
+                          or (digest is not None and local[filename] != digest)
+                      ):
+                          mismatch = (
+                              f"unexpected filename: {filename}"
+                              if filename not in local
+                              else f"conflicting SHA-256 for {filename}"
+                          )
+                          raise SystemExit(
+                              "PyPI artifacts do not match the exact release build: "
+                              f"{mismatch}"
+                          )
+                      if filename is None or digest is None:
+                          missing.add(filename or "filename or SHA-256")
+                          continue
+                      published[filename] = digest
+
+                  if missing:
+                      reason = f"incomplete metadata: missing {sorted(missing)}"
+                  elif published == local:
+                      break
+                  else:
+                      reason = f"missing files: {sorted(local.keys() - published.keys())}"
+
+              print(f"Waiting for PyPI {version}: {reason}", flush=True)
+              time.sleep(max(0, min(10, deadline - time.monotonic())))
+          else:
               raise SystemExit(
-                  "PyPI artifacts do not match the exact release build: "
-                  f"missing={missing}, unexpected={unexpected}, "
-                  f"mismatched={mismatched}"
+                  f"Timed out verifying PyPI {version} after 10 minutes ({reason}). "
+                  "Once the files are visible, resume with: "
+                  f"python tools/release.py version={version} "
+                  f"commit={os.environ['COMMIT']} publish=true"
               )
           PY
 
