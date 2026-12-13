@@ -68,12 +68,10 @@ installs.
 
 ## Skill Metadata
 
-`SKILL.md` may include YAML frontmatter at the top of the Markdown file. This
-frontmatter is real YAML metadata delimited by `---`; it is not a Markdown
-comment. If present, it must parse as a YAML mapping. The installer validates
-the frontmatter before installing or replacing a skill, so syntax errors such
-as an unquoted `: ` inside a plain scalar fail early instead of producing a
-skill that Codex, Claude Code, Gemini CLI, or Antigravity cannot load.
+The [Agent Skills specification](https://agentskills.io/specification) requires
+`name` and `description` in the YAML frontmatter at the top of `SKILL.md`.
+Use a non-empty string for each. Agents such as Codex use this information to
+discover the skill and decide when to load it.
 
 The installer reads only `name`, `description`, and `version`:
 
@@ -89,13 +87,18 @@ version: 0.1.0
 Instructions for the agent go here.
 ```
 
-`name` becomes the default installed skill directory name. `description` is used
-in skill selection lists, not copied into agent instructions. `version` is
-recorded in the internal install manifest. All three fields are optional for the installer; if they are omitted,
-the installer uses the source name, package name, selected version, or a
-generated description as appropriate. Some agents may require frontmatter fields
-for their own skill discovery, so published Codex skills should include valid
-`name` and `description` fields.
+`name` sets the default installation directory name. ASI shows `description`
+in skill selection lists and records the optional `version` in its manifest.
+
+For every agent target, ASI warns if either required field is missing, blank,
+or a non-string value. Installation continues, even if the entire frontmatter
+is absent. ASI can infer a directory name or generate a description for its
+own use, but it leaves `SKILL.md` unchanged. Quote values such as `"123"`
+to keep YAML from interpreting them as numbers.
+
+When present, frontmatter must parse as a YAML mapping delimited by `---`.
+Malformed YAML, such as an unquoted `: ` inside a plain scalar, still stops
+installation before ASI replaces an existing skill.
 
 ## Optional Installer Config
 

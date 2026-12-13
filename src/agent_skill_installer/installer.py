@@ -207,16 +207,8 @@ def declared_skill_name(skill_text: str) -> str | None:
     the one the agent sees.
     """
     try:
-        frontmatter = skill_frontmatter(skill_text, "SKILL.md")
+        parsed = validate_skill_frontmatter_text(skill_text, "SKILL.md")
     except InstallerError:
-        return None
-    if frontmatter is None:
-        return None
-    try:
-        parsed = OmegaConf.to_container(OmegaConf.create(frontmatter), resolve=False)
-    except (OmegaConfBaseException, YAMLError):
-        return None
-    if not isinstance(parsed, dict):
         return None
     name = parsed.get("name")
     if not isinstance(name, str):
@@ -377,6 +369,7 @@ class StagedInstall:
     result: InstallResult
     created_hook_file: bool = False
     replacement: tuple[TargetSpec, dict[str, object], Path] | None = None
+    metadata_warning: str | None = None
 
 
 @dataclass(frozen=True)
@@ -690,10 +683,10 @@ def skill_frontmatter(skill_text: str, source: Path | PurePosixPath | str) -> st
 def validate_skill_frontmatter_text(
     skill_text: str,
     source: Path | PurePosixPath | str,
-) -> None:
+) -> dict[str, object]:
     frontmatter = skill_frontmatter(skill_text, source)
     if frontmatter is None:
-        return
+        return {}
     try:
         loaded = OmegaConf.create(frontmatter)
         parsed = OmegaConf.to_container(loaded, resolve=False)
@@ -705,18 +698,29 @@ def validate_skill_frontmatter_text(
         raise InstallerError(
             f"invalid SKILL.md YAML frontmatter in {source}: expected a mapping"
         )
+    return parsed
 
 
-def validate_skill_frontmatter_file(skill_file) -> None:
+def skill_metadata_warning(skill_name: str, metadata: dict[str, object]) -> str | None:
+    invalid = []
+    for field_name in ("name", "description"):
+        value = metadata.get(field_name)
+        if not isinstance(value, str) or not value.strip():
+            invalid.append(field_name)
+    if not invalid:
+        return None
+    return (
+        f"SKILL.md for {skill_name!r} has missing or invalid metadata ({', '.join(invalid)}). "
+        "Use non-empty strings so agents can discover the skill."
+    )
+
+
+def validate_skill_frontmatter_file(skill_file) -> dict[str, object]:
     try:
         skill_text = skill_file.read_text()
     except OSError as error:
         raise InstallerError(f"failed to read SKILL.md: {skill_file}") from error
-    validate_skill_frontmatter_text(skill_text, skill_file)
-
-
-def validate_skill_root(root) -> None:
-    validate_skill_frontmatter_file(root.joinpath("SKILL.md"))
+    return validate_skill_frontmatter_text(skill_text, skill_file)
 
 
 def payload_files(project: SkillProject) -> PayloadFiles:
@@ -772,20 +776,22 @@ def validate_zip_skill_frontmatter(
     *,
     relative_path_for: Callable[[str], PurePosixPath | None] = zip_relative_path,
     source: Path | PurePosixPath | str,
-) -> None:
-    for info in archive.infolist():
+) -> dict[str, object]:
+    selected_info = None
+    for info in sorted(archive.infolist(), key=lambda item: item.filename):
         if info.is_dir():
             continue
         relative_path = relative_path_for(info.filename)
         if relative_path != skill_path:
             continue
-        try:
-            skill_text = archive.read(info).decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise InstallerError(f"SKILL.md is not valid UTF-8 in {source}") from error
-        validate_skill_frontmatter_text(skill_text, source)
-        return
-    raise InstallerError(f"archive did not contain {skill_path.as_posix()}")
+        selected_info = info
+    if selected_info is None:
+        raise InstallerError(f"archive did not contain {skill_path.as_posix()}")
+    try:
+        skill_text = archive.read(selected_info).decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise InstallerError(f"SKILL.md is not valid UTF-8 in {source}") from error
+    return validate_skill_frontmatter_text(skill_text, source)
 
 
 def validate_install_skill_source(
@@ -795,12 +801,12 @@ def validate_install_skill_source(
     pypi_wheel_path: Path | None = None,
     github_archive_path: Path | None = None,
     github_source: GithubSource | None = None,
-) -> None:
+) -> dict[str, object]:
     if pypi_wheel_path is not None:
         try:
             with zipfile.ZipFile(pypi_wheel_path) as wheel:
                 skill_path = project.wheel_skill_prefix / "SKILL.md"
-                validate_zip_skill_frontmatter(
+                return validate_zip_skill_frontmatter(
                     wheel,
                     skill_path,
                     source=f"{pypi_wheel_path}:{skill_path.as_posix()}",
@@ -809,7 +815,6 @@ def validate_install_skill_source(
             raise InstallerError(
                 f"PyPI wheel is not a valid zip file: {pypi_wheel_path}"
             ) from error
-        return
 
     if github_source is not None:
         if github_archive_path is None:
@@ -821,7 +826,7 @@ def validate_install_skill_source(
                     github_source.path,
                 )
                 skill_path = prefixed_skill_file(skill_prefix)
-                validate_zip_skill_frontmatter(
+                return validate_zip_skill_frontmatter(
                     archive,
                     skill_path,
                     relative_path_for=github_archive_relative_path,
@@ -831,9 +836,9 @@ def validate_install_skill_source(
             raise InstallerError(
                 f"GitHub archive is not a valid zip file: {github_archive_path}"
             ) from error
-        return
 
-    validate_skill_root(source_dir or bundled_skill_root(project))
+    root = source_dir or bundled_skill_root(project)
+    return validate_skill_frontmatter_file(root.joinpath("SKILL.md"))
 
 
 def iter_bundled_skill_files(project: SkillProject):
@@ -4085,7 +4090,7 @@ def stage_install_target(
         raise InstallerError("missing PyPI wheel for requested install source")
     if github_source is not None and github_archive_path is None:
         raise InstallerError("missing GitHub archive for requested install source")
-    validate_install_skill_source(
+    metadata = validate_install_skill_source(
         project,
         source_dir=source_dir,
         pypi_wheel_path=pypi_wheel_path,
@@ -4291,6 +4296,7 @@ def stage_install_target(
         result=result,
         created_hook_file=created_hook_file,
         replacement=replacement,
+        metadata_warning=skill_metadata_warning(project.skill_name, metadata),
     )
 
 
@@ -4367,6 +4373,13 @@ def commit_staged_installs(staged_installs: Iterable[StagedInstall]) -> list[Ins
     try:
         if len(claimed_paths) != len(set(claimed_paths)):
             raise InstallerError("replacement overlaps another install target")
+        # One skill can be staged for multiple agents and scopes.
+        warned: set[str] = set()
+        for staged in staged_list:
+            warning = staged.metadata_warning
+            if warning and warning not in warned:
+                emit_warnings([warning], prefix=staged.project.command_name)
+                warned.add(warning)
         for staged in staged_list:
             if staged.skill_exists:
                 backup = unique_sibling_path(staged.spec.skill_dir, "previous")
