@@ -70,6 +70,14 @@ class InstallerError(Exception):
 
 
 @dataclass(frozen=True)
+class Revision:
+    ref: str
+    commit: str
+    root: Path
+    build_from_source: bool
+
+
+@dataclass(frozen=True)
 class SkillProject:
     package_name: str
     import_name: str
@@ -87,6 +95,7 @@ class SkillProject:
     source_skill_name: str | None = None
     source_skill_path: str | None = None
     declared_skill_name: str | None = None
+    revision: Revision | None = None
 
     @property
     def marker_slug(self) -> str:
@@ -308,6 +317,7 @@ class InstallResult:
     source_ref: str | None = None
     source_path: str | None = None
     runtime_hook_path: Path | None = None
+    source_commit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1005,7 +1015,7 @@ def parse_github_url(
     ref: str | None = None,
     path: str | None = None,
 ) -> GithubSource:
-    text = url.strip()
+    text = url.strip(" \t\r\n")
     if not text:
         raise InstallerError("GitHub URL must not be empty")
 
@@ -1039,8 +1049,7 @@ def parse_github_url(
         owner, repo = parts[:2]
         repo = strip_dot_git(repo)
         remaining = parts[2:]
-        query = urllib.parse.parse_qs(parsed.query)
-        url_ref = query.get("ref", [None])[0]
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         url_path = query.get("path", [None])[0]
         if remaining:
             kind = remaining[0]
@@ -1052,14 +1061,25 @@ def parse_github_url(
             url_ref = remaining[1]
             if len(remaining) > 2:
                 url_path = "/".join(remaining[2:])
+        elif ref is None:
+            query_refs = query.get("ref", [])
+            if any(not value.strip() for value in query_refs):
+                raise InstallerError("GitHub ref query value must not be empty")
+            if len(set(query_refs)) > 1:
+                raise InstallerError("GitHub URL has conflicting ref query values")
+            if query_refs:
+                url_ref = query_refs[0]
 
     owner = owner.strip()
     repo = repo.strip()
     if not owner or not repo:
         raise InstallerError("GitHub URL must include OWNER/REPO")
 
-    selected_ref = (ref or url_ref or DEFAULT_GITHUB_REF).strip()
-    if not selected_ref:
+    # A valid Git ref can end in Unicode whitespace. Only test for blank input.
+    selected_ref = ref if ref is not None else url_ref
+    if selected_ref is None:
+        selected_ref = DEFAULT_GITHUB_REF
+    if not selected_ref.strip():
         raise InstallerError("GitHub ref must not be empty")
     selected_path = normalize_github_skill_path(path if path is not None else url_path)
     return GithubSource(
@@ -1646,23 +1666,47 @@ def wheel_distribution_version(wheel_path: Path) -> tuple[str, str]:
     return str(distribution), str(version)
 
 
-def require_wheelhouse_requirement(package: str, find_links: Path) -> None:
+def require_distribution_requirement(package: str, find_links: Path | None) -> None:
+    location = str(find_links) if find_links is not None else "the package index"
+    direct_url = None
     try:
         requirement = Requirement(package)
     except InvalidRequirement as error:
-        raise InstallerError(
-            "external wheel package must be a name and version requirement "
-            f"to resolve from {find_links}: {package}"
-        ) from error
-    if requirement.url is not None:
+        if package.strip().lower().startswith(("https://", "http://")):
+            direct_url = package.strip()
+        else:
+            raise InstallerError(
+                "external wheel package must be a name and version requirement "
+                f"to resolve from {location}: {package}"
+            ) from error
+    else:
+        direct_url = requirement.url
+    if direct_url is not None:
+        if find_links is not None:
+            raise InstallerError(
+                "external wheel package must not use a direct reference "
+                f"to resolve from {location}: {package}"
+            )
+        try:
+            url = urllib.parse.urlsplit(direct_url)
+        except ValueError as error:
+            raise InstallerError(
+                f"external wheel package has an invalid direct reference URL: {package}"
+            ) from error
+        if (
+            url.scheme in {"https", "http"}
+            and url.netloc
+            and url.path.lower().endswith(".whl")
+        ):
+            return
         raise InstallerError(
             "external wheel package must not use a direct reference "
-            f"to resolve from {find_links}: {package}"
+            f"to resolve from {location}: {package}"
         )
     if is_distribution_archive_filename(package):
         raise InstallerError(
             "external wheel package must be a distribution name, not a filename, "
-            f"to resolve from {find_links}: {package}"
+            f"to resolve from {location}: {package}"
         )
 
 
@@ -1709,7 +1753,7 @@ def run_pip_wheel(
         str(wheel_dir),
     ]
     if find_links is not None:
-        require_wheelhouse_requirement(package, find_links)
+        require_distribution_requirement(package, find_links)
         command.extend(
             [
                 "--isolated",
@@ -2058,33 +2102,90 @@ def prepare_external_wheels(
     *,
     source_dir: Path | None = None,
     wheelhouse: Path | None = None,
+    github: bool = False,
 ) -> list[PreparedExternalWheel]:
     external_wheels = external_wheel_sources(project)
     if not external_wheels:
         return []
 
-    prepared: list[PreparedExternalWheel] = []
+    revision = project.revision
+    if revision is not None:
+        source_dir = (
+            revision.root / (project.source_skill_path or ".")
+            if revision.build_from_source else None
+        )
+
+    build_paths: list[str | None] = []
     for external_wheel in external_wheels:
         package = external_wheel.package.strip()
         if not package:
             raise InstallerError("external wheel package must not be empty")
         editable = (
             external_wheel.editable.strip()
-            if source_dir is not None and external_wheel.editable is not None
+            if source_dir is not None
+            and external_wheel.editable is not None
             else None
         )
         if editable == "":
             raise InstallerError(
                 f"external wheel editable path must not be empty for {package}"
             )
+        if editable is not None and revision is not None:
+            assert source_dir is not None
+            if "\x00" in editable:
+                raise InstallerError(f"invalid companion build path: {editable!r}")
+            try:
+                path = (source_dir / editable).resolve()
+            except (OSError, RuntimeError, ValueError) as error:
+                raise InstallerError(
+                    f"invalid companion build path: {editable}"
+                ) from error
+            if (
+                PureWindowsPath(editable).anchor
+                or Path(editable).is_absolute()
+                or not path.is_relative_to(revision.root.resolve())
+            ):
+                raise InstallerError(
+                    f"companion build path escapes the snapshot: {editable}"
+                )
+            if not path.is_dir():
+                raise InstallerError(f"missing companion build directory: {editable}")
+        build_paths.append(editable)
+
+    prepared: list[PreparedExternalWheel] = []
+    for external_wheel, editable in zip(external_wheels, build_paths):
+        package = external_wheel.package.strip()
+        build_path = editable
+        cwd = source_dir
+        build_temp = None
         find_links = None if editable is not None else wheelhouse
-        wheel_path, digest, distribution, version = build_external_wheel(
-            package=package,
-            wheel_dir=download_dir,
-            editable=editable,
-            cwd=source_dir,
-            find_links=find_links,
-        )
+        try:
+            if editable is not None and revision is not None:
+                # A build backend can write into its working tree, so each build
+                # receives a fresh copy of the selected revision.
+                build_temp = tempfile.TemporaryDirectory(
+                    prefix="agent-skill-installer-source-build-",
+                    dir=download_dir,
+                )
+                root = Path(build_temp.name) / "snapshot"
+                shutil.copytree(revision.root, root)
+                cwd = (root / (project.source_skill_path or ".") / editable).resolve()
+                # A file URI keeps pip from interpreting brackets as extras.
+                build_path = cwd.as_uri()
+            if editable is None and (github or revision is not None):
+                require_distribution_requirement(package, None)
+                cwd = download_dir / "pip-cwd"
+                cwd.mkdir(exist_ok=True)
+            wheel_path, digest, distribution, version = build_external_wheel(
+                package=package,
+                wheel_dir=download_dir,
+                editable=build_path,
+                cwd=cwd,
+                find_links=find_links,
+            )
+        finally:
+            if build_temp is not None:
+                build_temp.cleanup()
         validate_external_wheel_files(project, wheel_path, external_wheel.copies)
         prepared.append(
             PreparedExternalWheel(
@@ -3698,6 +3799,9 @@ def write_manifest(
         data["source_url"] = source_url
     if source_ref is not None:
         data["source_ref"] = source_ref
+    if project.revision is not None:
+        data["source_ref"] = project.revision.ref
+        data["source_commit"] = project.revision.commit
     if source_path is not None:
         data["source_path"] = source_path
     if external_wheels:
@@ -4047,6 +4151,7 @@ def stage_install_target(
                 Path(external_wheels_temp_dir.name),
                 source_dir=external_wheel_source_dir,
                 wheelhouse=external_wheelhouse,
+                github=github_source is not None,
             )
         )
 
@@ -4136,7 +4241,7 @@ def stage_install_target(
             manifest_path_value=final_manifest_path,
             installed_is_symlink=installed_is_symlink,
         )
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         remove_existing_path(staging_root)
         remove_created_dirs(staging_created_dirs)
         raise
@@ -4162,7 +4267,11 @@ def stage_install_target(
         install_mode=install_mode,
         source_dir=source_dir,
         source_url=github_source.url if github_source is not None else None,
-        source_ref=github_source.ref if github_source is not None else None,
+        source_ref=(
+            project.revision.ref if project.revision is not None
+            else github_source.ref if github_source is not None else None
+        ),
+        source_commit=project.revision.commit if project.revision is not None else None,
         source_path=install_source_path(
             install_mode=install_mode,
             pypi_wheel_path=pypi_wheel_path,

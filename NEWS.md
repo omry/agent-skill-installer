@@ -2,6 +2,17 @@
 
 <!-- TOWNCRIER -->
 
+## Agent Skill Installer 0.6.0 (2026-12-04)
+
+
+### API changes and deprecations
+
+- Replace a named ASI-managed skill installation with `--replace-skill OLD` after explicit confirmation, removing its old discoverability block and owned hooks. Unattended installs require `--confirm-replacement`; Python callers use `replace_skill="OLD"`. ([#33](https://github.com/omry/agent-skill-installer/issues/33))
+- Instructions blocks now require explicit per-agent installer configuration. Installing or updating a skill without configured instructions removes its old ASI-marked block and preserves unrelated content. The `--description` option and `SkillProject.hook_blocks` field are removed. ([#62](https://github.com/omry/agent-skill-installer/issues/62))
+
+### Improved Documentation
+
+- Document the boundary between ASI raw skill installs and Codex plugin installs, including the plugin metadata and integrations that ASI does not install. ([#11](https://github.com/omry/agent-skill-installer/issues/11))
 ## Agent Skill Installer 0.5.0 (2026-11-22)
 
 
