@@ -137,17 +137,15 @@ ordinary distribution name and version requirement. A direct reference such as
 wheel filename is rejected, because pip treats those as explicit targets that
 `--no-index` does not restrict. ASI also runs pip from an empty directory it
 creates for the purpose, so a target string cannot be reinterpreted as a file
-that happens to sit in the caller's working directory. Index installs are
-unaffected and still accept direct references.
+that happens to sit in the caller's working directory.
 
 This makes the directory a trust boundary: any wheel in it matching the declared
 distribution and version is used. Install from a directory you control, and do
 not point `--wheel-file` at a shared download directory when the skill declares
 companions.
 
-Other install sources are unaffected. `--pypi-package` and `--github-url`
-installs still resolve companions through the configured index, and local
-`--skill-path` installs are unchanged.
+PyPI and ordinary GitHub installs resolve companions through the configured
+index. For builds from repository sources, see the revision examples below.
 
 Install from GitHub:
 
@@ -181,11 +179,34 @@ agent-skill-installer --no-ui install \
   --repo
 ```
 
-GitHub installs are intended for source skill directories. Installing a GitHub
-source that also needs platform-specific companion wheels is not officially
-supported, because that workflow usually requires building package artifacts
-from the checkout. Publish a wheel-packaged skill for that case, or install from
-a local checkout while developing.
+To test instructions and a companion from the same commit, use one of these
+commands. Only use `--build-from-source` for a revision you trust. Its build
+code runs with your permissions and can fetch build dependencies.
+
+```bash
+agent-skill-installer --no-ui install --agent codex --scope dir --target-dir ./project \
+  --github-url https://github.com/OWNER/REPO --github-ref "$REV" --build-from-source
+
+agent-skill-installer --no-ui install --agent codex --scope dir --target-dir ./project \
+  --local-repo ./my-skill --rev "$REV" --build-from-source
+```
+
+For a GitHub source build, supply a full commit SHA or a branch or tag name.
+Named refs require Git. Use `refs/heads/NAME` or `refs/tags/NAME` if both exist.
+Local `--rev` uses Git or Sapling to export one committed revision without
+switching the checkout, including pending edits, or requiring a push. It
+implies `--copy` and rejects `--editable`. These installs print the full commit
+ID and save it as `source_commit` alongside the requested `source_ref`.
+
+With `--build-from-source`, ASI builds each companion that declares an
+`external_wheels[].editable` directory inside the snapshot. A missing directory
+or failed build stops installation. Companions without a build path still use
+their package requirement. Without the flag, GitHub and local `--rev` installs
+use package requirements for all companions. For GitHub and local revision
+installs, specify a distribution requirement or a direct HTTP(S) wheel URL,
+either bare or named. ASI rejects local paths and direct source references in
+`package` and runs package resolution from an empty directory. Revision
+snapshots reject symlinks.
 
 Install from a local skill directory or repository:
 

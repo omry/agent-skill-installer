@@ -1,0 +1,2 @@
+Use `--rev` to install a committed local Git or Sapling snapshot. Add `--build-from-source` to a GitHub or local revision install to build declared companions from the same commit.
+GitHub companion package requirements now exclude local paths and direct source references.

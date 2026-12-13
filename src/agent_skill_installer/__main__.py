@@ -47,6 +47,7 @@ from .installer import (
     InstallerError,
     InstallResult,
     InstallationStatus,
+    Revision,
     SkillProject,
     StagedInstall,
     cleanup_staged_installs,
@@ -67,11 +68,13 @@ from .installer import (
     read_manifest,
     replacement_installation,
     remove_created_dirs,
+    resolve_repo_root,
     running_on_tty,
     stage_install_target,
     target_spec,
     validate_install_source_selection,
 )
+from .revisions import extract_snapshot, github_commit, local_revision
 
 
 GENERIC_IMPORT_NAME = "agent_skill_installer"
@@ -282,6 +285,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Local repository or directory containing SKILL.md or skill/SKILL.md.",
     )
     install.add_argument(
+        "--rev",
+        help="Copy a committed Git or Sapling revision of --local-repo.",
+    )
+    install.add_argument(
+        "--build-from-source",
+        action="store_true",
+        help="Run declared companion builds from the selected GitHub or --rev snapshot.",
+    )
+    install.add_argument(
         "--github-ref",
         metavar="REF",
         help="Git ref to archive when --github-url points at a repository root.",
@@ -299,7 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Symlink --skill-path installs to the source directory. "
-            "This is the default for local installs."
+            "This is the local default unless --rev is given."
         ),
     )
     local_mode.add_argument(
@@ -465,8 +477,12 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
             parts.append("--confirm-replacement")
         if getattr(args, "force", False):
             parts.append("--force")
+        if getattr(args, "build_from_source", False):
+            parts.append("--build-from-source")
         if getattr(args, "skill_path", None) is not None:
             parts.extend(["--skill-path", args.skill_path])
+            if getattr(args, "rev", None) is not None:
+                parts.extend(["--rev", args.rev])
             if getattr(args, "editable", None) is True:
                 parts.append("--editable")
             elif getattr(args, "editable", None) is False:
@@ -542,6 +558,8 @@ def ensure_arg_defaults(args: argparse.Namespace) -> None:
         "github_ref": None,
         "github_path": None,
         "skill_path": None,
+        "rev": None,
+        "build_from_source": False,
         "editable": None,
         "src_skills": None,
         "all_src_skills": False,
@@ -846,6 +864,8 @@ def install_source_summary(
             if skill_path is not None
             else getattr(args, "skill_path", None)
         )
+        if getattr(args, "rev", None):
+            return f"Installing a copy from {path_value} at {args.rev}"
         source_path = local_summary_path(path_value)
         name = local_summary_name(source_path, getattr(args, "skill_name", None))
         explicit_editable = (
@@ -1210,9 +1230,16 @@ def validate_github_skill_source(args: argparse.Namespace) -> None:
         prefix="agent-skill-installer-validate-github-"
     )
     try:
-        archive_path = download_github_archive(source, Path(temp_dir.name))
+        pinned = (
+            replace(source, ref=github_commit(source))
+            if getattr(args, "build_from_source", False) else source
+        )
+        archive_path = download_github_archive(pinned, Path(temp_dir.name))
         projects = read_github_projects(args, archive_path, source)
-    except Exception:
+        if getattr(args, "build_from_source", False):
+            revision = Revision(source.ref, pinned.ref, extract_snapshot(archive_path), True)
+            projects = [replace(project, revision=revision) for project in projects]
+    except (Exception, KeyboardInterrupt):
         temp_dir.cleanup()
         raise
     args._validated_github_source = source
@@ -1727,7 +1754,7 @@ def complete_install_with_ui(
             )
 
             def validate_github_url(value: str) -> str | None:
-                url = str(value).strip() or default_url
+                url = str(value).strip(" \t\r\n") or default_url
                 if not url:
                     return "GitHub URL must not be empty"
                 try:
@@ -1745,20 +1772,20 @@ def complete_install_with_ui(
                     command_preview_builder=lambda value: preview_command(
                         args,
                         command="install",
-                        github_url=str(value).strip() or default_url or None,
+                        github_url=str(value).strip(" \t\r\n") or default_url or None,
                     ),
                     summary_builder=lambda value: install_decision_summary(
                         args,
                         command="install",
                         source="github",
-                        github_url=str(value).strip() or default_url or None,
+                        github_url=str(value).strip(" \t\r\n") or default_url or None,
                     ),
                     validator=validate_github_url,
                 ),
             )
             if url_result == PROMPT_BACK:
                 return PROMPT_BACK
-            url = str(url_result).strip()
+            url = str(url_result).strip(" \t\r\n")
             if not url:
                 raise UsageError("GitHub URL must not be empty")
             args.github_url = url
@@ -2337,13 +2364,9 @@ def require_noninteractive_args(args: argparse.Namespace) -> None:
             if not str(args.wheel_file).strip():
                 raise UsageError("--wheel-file must not be empty")
         if args.github_url is not None:
-            args.github_url = args.github_url.strip()
+            args.github_url = args.github_url.strip(" \t\r\n")
             if not args.github_url:
                 raise UsageError("--github-url must not be empty")
-        if args.github_ref is not None:
-            args.github_ref = args.github_ref.strip()
-            if not args.github_ref:
-                raise UsageError("--github-ref must not be empty")
         if args.github_path is not None:
             args.github_path = args.github_path.strip()
             if not args.github_path:
@@ -2575,14 +2598,31 @@ def read_local_project(args: argparse.Namespace) -> SkillProject:
 
 def read_local_projects(args: argparse.Namespace) -> list[SkillProject]:
     selected_source = args.skill_path.expanduser().resolve()
+    revision = getattr(args, "_local_revision", None)
+    if revision is not None:
+        source = revision.root / selected_source.relative_to(resolve_repo_root(selected_source))
+        projects = local_projects_at(args, source, selected_source.name)
+        return [
+            replace(
+                project,
+                revision=revision,
+                source_skill_path=project.bundled_skill_source.relative_to(revision.root).as_posix(),
+            )
+            for project in projects
+        ]
+    return local_projects_at(args, selected_source, selected_source.name)
+
+
+def local_projects_at(
+    args: argparse.Namespace, selected_source: Path, directory_name: str
+) -> list[SkillProject]:
     local_source = local_skill_source_for_candidate(selected_source)
     if local_source is not None:
-        local_root, source = local_source
-        fallback_name = local_root.name if source.name == "skill" else source.name
+        _, source = local_source
         return [
             read_skill_project_from_dir(
                 source=source,
-                fallback_name=fallback_name,
+                fallback_name=directory_name,
                 version="local",
                 skill_name=legacy_target_skill_name(args),
                 source_skill_path=(
@@ -3339,28 +3379,18 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
             path=args.github_path,
         )
         validated_download = validated_github_download(args, source)
-        if validated_download is not None:
-            archive_path, projects = validated_download
-            projects = select_source_projects(args, projects)
-            results = install_projects_for_targets(
-                projects,
-                args,
-                github_source=source,
-                github_archive_path=archive_path,
-            )
-        else:
-            with tempfile.TemporaryDirectory(
-                prefix="agent-skill-installer-github-"
-            ) as temp_dir:
-                archive_path = download_github_archive(source, Path(temp_dir))
-                projects = read_github_projects(args, archive_path, source)
-                projects = select_source_projects(args, projects)
-                results = install_projects_for_targets(
-                    projects,
-                    args,
-                    github_source=source,
-                    github_archive_path=archive_path,
-                )
+        if validated_download is None:
+            validate_github_skill_source(args)
+            validated_download = validated_github_download(args, source)
+        if validated_download is None:
+            raise InstallerError("GitHub download is unavailable")
+        archive_path, projects = validated_download
+        results = install_projects_for_targets(
+            select_source_projects(args, projects),
+            args,
+            github_source=source,
+            github_archive_path=archive_path,
+        )
         remember_recent_github_url(args.github_url, home=args.home)
         return results
 
@@ -3449,12 +3479,34 @@ def run(args: argparse.Namespace) -> list[InstallResult]:
     raise InstallerError(f"unknown command: {args.command}")
 
 
+def prepare_revision(args: argparse.Namespace) -> None:
+    if args.rev is not None:
+        if args.skill_path is None or not args.rev.strip():
+            raise UsageError("--rev requires a local repository and a non-empty revision")
+        if args.editable:
+            raise UsageError("--editable cannot be combined with --rev")
+        args.editable = False
+        args._revision_temp = tempfile.TemporaryDirectory(prefix="agent-skill-installer-rev-")
+        args._local_revision = local_revision(
+            args.skill_path.expanduser(), args.rev, Path(args._revision_temp.name),
+            build=args.build_from_source,
+        )
+    elif args.build_from_source and args.github_url is None:
+        raise UsageError("--build-from-source requires --github-url or --rev")
+    if args.github_url is not None and args.editable is not None:
+        flag = "--editable" if args.editable else "--copy"
+        raise UsageError(f"{flag} requires --skill-path")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     try:
         ensure_arg_defaults(args)
+        if args.github_ref is not None and not args.github_ref.strip():
+            raise UsageError("--github-ref must not be empty")
+        prepare_revision(args)
         normalize_pypi_package_args(args)
         if not args.no_ui and running_on_tty() and needs_ui(args):
             complete_with_ui(args)
@@ -3471,6 +3523,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"agent-skill-installer: error: {error}", file=sys.stderr)
         return 1
     finally:
+        if hasattr(args, "_revision_temp"):
+            args._revision_temp.cleanup()
         cleanup_validated_pypi_download(args)
         cleanup_validated_wheel_file(args)
         cleanup_validated_github_download(args)
