@@ -1,0 +1,1 @@
+Use `asi install` with `github://`, `pypi://`, an explicit local path, or a wheel. Select skills with `--skill`. Only the deprecated `agent-skill-installer` command accepts legacy flags. It warns once per invocation.

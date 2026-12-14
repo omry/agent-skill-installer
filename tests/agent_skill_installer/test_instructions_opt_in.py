@@ -201,7 +201,7 @@ def test_cleanup_rolls_back_with_other_install_changes(project, tmp_path, monkey
 
 def test_description_option_is_removed(capsys):
     with pytest.raises(SystemExit) as error:
-        main(["--no-ui", "install", "--description", "Override"])
+        main(["--no-ui", "install", "./skill", "--description", "Override"])
     assert error.value.code == 2
     assert "unrecognized arguments: --description Override" in capsys.readouterr().err
 
@@ -236,7 +236,7 @@ def test_generic_update_cleans_up_recorded_custom_markers(project, tmp_path, age
     before_manifest = manifest.read_bytes()
     before_hook = installed.hook_path.read_bytes()
     code = main([
-        "--no-ui", "install", "--skill-path", str(project.bundled_skill_source),
+        "--no-ui", "install", str(project.bundled_skill_source),
         "--copy", "--agent", agent, "--scope", "dir", "--target-dir", str(target),
     ])
     if malformed:

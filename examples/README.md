@@ -1,7 +1,6 @@
 # Examples
 
-This directory contains small, runnable integrations for
-`agent-skill-installer`.
+This directory contains small, runnable examples for `asi` and its Python API.
 
 For user-facing installation commands, see
 [`docs/installing-skills.md`](../docs/installing-skills.md). For standalone
@@ -47,8 +46,7 @@ generic installer at the local artifact:
 
 ```bash
 python -m build --wheel --no-isolation --outdir /tmp/wheel-agent-skill-dist examples/wheel-skill
-agent-skill-installer --no-ui install \
-  --wheel-file /tmp/wheel-agent-skill-dist/wheel_agent_skill-0.1.0-py3-none-any.whl \
+asi --no-ui install /tmp/wheel-agent-skill-dist/wheel_agent_skill-0.1.0-py3-none-any.whl \
   --agent codex \
   --scope dir \
   --repo \
