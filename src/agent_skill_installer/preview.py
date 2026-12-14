@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
-from packaging.requirements import InvalidRequirement, Requirement
 import zipfile
+from pathlib import Path, PurePosixPath
+
+from packaging.requirements import InvalidRequirement, Requirement
 
 from .cli import has_runtime_hook_declarations
 from .config import CONFIG_FILE_NAME
@@ -58,15 +59,6 @@ def preview_payload(
         )
         files = [path.as_posix() for path, _ in entries]
         has_config = (root / CONFIG_FILE_NAME).is_file()
-    if not editable:
-        planned = set(files)
-        planned.add(project.manifest_relative_path.as_posix())
-        for path in planned:
-            for parent in PurePosixPath(path).parents:
-                if parent.as_posix() in planned:
-                    raise InstallerError(
-                        f"planned skill paths conflict: {parent} and {path}"
-                    )
     validate_selected_skill_payload(project, files)
     if has_config:
         note = "visible through symlink" if editable else "not copied"
@@ -74,17 +66,22 @@ def preview_payload(
     return files, metadata
 
 
-def preview_companions(
+def preview_copies(
     project: SkillProject,
-    payload: set[str],
+    files: list[str],
     editable: bool,
-    *,
-    wheelhouse: Path | None = None,
-) -> list[str]:
+    wheelhouse: Path | None,
+) -> tuple[list[str], set[str]]:
+    reserved = {*files, project.manifest_relative_path.as_posix()}
+    if not editable:
+        for path in reserved:
+            for parent in PurePosixPath(path).parents:
+                if parent.as_posix() in reserved:
+                    raise InstallerError(f"planned skill paths conflict: {parent} and {path}")
+
     lines = []
     copied: set[str] = set()
-    reserved_paths = set(payload)
-    reserved_paths.add(project.manifest_relative_path.as_posix())
+    source = project.bundled_skill_source
     for companion in external_wheel_sources(project):
         package = companion.package.strip()
         display_package = safe_companion_name(package)
@@ -93,26 +90,20 @@ def preview_companions(
             continue
         if not package:
             raise InstallerError("external wheel package must not be empty")
-        source = project.bundled_skill_source
         if source is not None and companion.editable is not None:
             path = companion.editable.strip()
             if not path:
                 raise InstallerError(f"external wheel editable path must not be empty for {display_package}")
             lines.append(f"  Would build {display_package} from {(source / path).resolve()} (unverified)")
         elif wheelhouse is not None:
-            require_distribution_requirement(
-                package,
-                wheelhouse,
-                display=display_package,
-            )
+            require_distribution_requirement(package, wheelhouse, display=display_package)
             lines.append(f"  Would resolve {display_package} from wheelhouse {wheelhouse} (unverified)")
         else:
             lines.append(f"  Would resolve {display_package} (unverified)")
         for rule in companion.copies:
-            origin, dest = external_copy_paths(project, rule, reserved_paths, copied)
-            payload.add(dest.as_posix())
+            origin, dest = external_copy_paths(project, rule, reserved, copied)
             lines.append(f"    {origin} -> {dest.as_posix()}")
-    return lines
+    return lines, copied.union(files)
 
 
 def safe_companion_name(package: str) -> str:
@@ -158,15 +149,10 @@ def preview_install(
     else:
         lines.append("  Files to copy:")
     lines.extend(f"    {file}" for file in files)
-    payload = set(files)
-    lines.extend(
-        preview_companions(
-            project,
-            payload,
-            editable,
-            wheelhouse=None if wheel is None else wheel.parent,
-        )
+    companion_lines, payload = preview_copies(
+        project, files, editable, wheel.parent if wheel else None
     )
+    lines.extend(companion_lines)
 
     def validate_executable(path: Path, location: str) -> None:
         if editable:

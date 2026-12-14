@@ -4090,24 +4090,19 @@ def existing_installation(
     project: SkillProject, spec: TargetSpec
 ) -> tuple[TargetSpec, bool, dict[str, object] | None, Path | None]:
     skill_exists = spec.skill_dir.exists() or spec.skill_dir.is_symlink()
-    previous_manifest_entry = (
-        read_manifest_with_path(project, spec.skill_dir) if skill_exists else None
-    )
-    previous_manifest = (
-        None if previous_manifest_entry is None else previous_manifest_entry[0]
-    )
-    previous_manifest_file = (
-        None if previous_manifest_entry is None else previous_manifest_entry[1]
-    )
-    if not spec.hook_block and previous_manifest is not None:
-        marker_start = previous_manifest.get("hook_marker_start")
-        marker_end = previous_manifest.get("hook_marker_end")
+    entry = read_manifest_with_path(project, spec.skill_dir) if skill_exists else None
+    if entry is None:
+        return spec, skill_exists, None, None
+    manifest, path = entry
+    if not spec.hook_block:
+        marker_start = manifest.get("hook_marker_start")
+        marker_end = manifest.get("hook_marker_end")
         spec = replace(
             spec,
             marker_start=marker_start if isinstance(marker_start, str) else spec.marker_start,
             marker_end=marker_end if isinstance(marker_end, str) else spec.marker_end,
         )
-    return spec, skill_exists, previous_manifest, previous_manifest_file
+    return spec, skill_exists, manifest, path
 
 
 def stage_install_target(
