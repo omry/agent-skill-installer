@@ -2,7 +2,7 @@
 
 This example is a complete Python package that carries a skill. It bundles a
 demo skill under `src/demo_agent_skill/skill` and exposes a `demo-agent-skill`
-console script that delegates to `agent-skill-installer`.
+console script that calls the ASI Python API.
 
 The package has `pyproject.toml` and `MANIFEST.in` because it is a Python
 distribution. A standalone skill directory only needs `SKILL.md` and any helper

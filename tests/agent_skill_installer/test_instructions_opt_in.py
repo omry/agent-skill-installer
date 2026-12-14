@@ -201,7 +201,7 @@ def test_cleanup_rolls_back_with_other_install_changes(project, tmp_path, monkey
 
 def test_description_option_is_removed(capsys):
     with pytest.raises(SystemExit) as error:
-        main(["--no-ui", "install", "--description", "Override"])
+        main(["--no-ui", "install", "./skill", "--description", "Override"])
     assert error.value.code == 2
     assert "unrecognized arguments: --description Override" in capsys.readouterr().err
 

@@ -6,7 +6,7 @@
 | Status | [![CI](https://github.com/omry/agent-skill-installer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omry/agent-skill-installer/actions/workflows/ci.yml) [![Publish](https://github.com/omry/agent-skill-installer/actions/workflows/publish.yml/badge.svg)](https://github.com/omry/agent-skill-installer/actions/workflows/publish.yml) |
 | Docs and support | [![Zulip chat](https://img.shields.io/badge/chat-Zulip-2e77d0?logo=zulip)](https://hydra-framework.zulipchat.com/#narrow/channel/agent-skill-installer) |
 
-`agent-skill-installer` installs agent skills for Codex, Claude Code, Gemini CLI,
+Agent Skill Installer (`asi`) installs agent skills for Codex, Claude Code, Gemini CLI,
 and Antigravity from local skill directories, GitHub repositories, or PyPI
 wheels. It supports directory and global targets, can assert directory targets
 are Git or Sapling repositories with `--repo`, writes explicitly configured
@@ -49,10 +49,14 @@ metadata and per-agent hook schemas are in [Authoring Skills](docs/authoring-ski
 python -m pip install agent-skill-installer
 ```
 
-Run the interactive installer:
+Run `asi` to choose a source interactively, or give it a GitHub repository
+or local directory. The original `agent-skill-installer` command still works.
 
 ```bash
-agent-skill-installer
+asi
+asi install OWNER/REPO
+asi install OWNER/REPO@v1 --skill my-skill
+asi install ./my-skill
 ```
 
 ![Interactive install source picker](https://raw.githubusercontent.com/omry/agent-skill-installer/main/docs/images/ui-install.png)
@@ -60,8 +64,7 @@ agent-skill-installer
 Use `--no-ui` for scripts:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path ./my-skill \
+asi --no-ui install ./my-skill \
   --editable \
   --agent codex \
   --scope dir \
@@ -84,7 +87,6 @@ The [`examples/`](https://github.com/omry/agent-skill-installer/blob/main/exampl
 
 - `examples/demo-installer/` is a complete Python package that carries a bundled
   skill and exposes a project-specific wrapper command.
-- `examples/wheel-skill/` is a plain wheel-packaged skill for generic
-  `--wheel-file` installs.
+- `examples/wheel-skill/` shows how to install a skill from a local wheel.
 - `examples/api-install/` shows direct Python API usage without a wrapper
   console script.

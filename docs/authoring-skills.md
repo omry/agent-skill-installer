@@ -1,7 +1,7 @@
 # Authoring Skills
 
-This guide is for people writing a skill directory or a GitHub repository that
-can be installed by `agent-skill-installer`.
+This guide is for people writing a skill directory or a GitHub repository
+you can install with `asi`.
 
 A skill is just a directory with `SKILL.md` and any supporting files it needs.
 It does not need `pyproject.toml` or `MANIFEST.in` unless you also want to
@@ -436,8 +436,7 @@ From a repository or directory that contains `SKILL.md` or `skill/SKILL.md`,
 run:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path . \
+asi --no-ui install . \
   --editable \
   --agent codex \
   --scope dir \
@@ -455,7 +454,7 @@ would leave behind.
 Uninstall after testing:
 
 ```bash
-agent-skill-installer --no-ui uninstall \
+asi --no-ui uninstall \
   --skill-name my-skill \
   --agent codex \
   --scope dir \
@@ -470,8 +469,7 @@ repository. The installer can install from repository root, from `skill/`, or
 from an explicit tree path:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --github-url https://github.com/OWNER/REPO/tree/main/skill \
+asi --no-ui install https://github.com/OWNER/REPO/tree/main/skill \
   --agent all \
   --scope global
 ```
