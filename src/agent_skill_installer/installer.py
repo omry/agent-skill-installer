@@ -415,6 +415,8 @@ class InstallationStatus:
     source_path: str | None = None
     repo_target: bool = False
     error: str | None = None
+    source_dir: str | None = None
+    source_commit: str | None = None
 
 
 class Installer:
@@ -1375,6 +1377,8 @@ def status_from_manifest(
     source_url = manifest.get("source_url")
     source_ref = manifest.get("source_ref")
     source_path = manifest.get("source_path")
+    source_dir = manifest.get("source_dir")
+    source_commit = manifest.get("source_commit")
     return InstallationStatus(
         agent=agent,
         scope=scope,
@@ -1390,6 +1394,8 @@ def status_from_manifest(
         source_url=source_url if isinstance(source_url, str) else None,
         source_ref=source_ref if isinstance(source_ref, str) else None,
         source_path=source_path if isinstance(source_path, str) else None,
+        source_dir=source_dir if isinstance(source_dir, str) else None,
+        source_commit=source_commit if isinstance(source_commit, str) else None,
     )
 
 
@@ -1412,18 +1418,56 @@ def iter_managed_manifest_paths(skills_dir: Path):
             yield path
 
 
-def discover_managed_installations_for_target(spec: TargetSpec) -> list[InstallationStatus]:
+def managed_manifest_location_matches(
+    skills_dir: Path,
+    status: InstallationStatus,
+    manifest_path: Path,
+) -> bool:
+    skill_dir = status.skill_dir
+    if skill_dir is None or skill_dir.parent != skills_dir:
+        return False
+    manifest_name = f".{skill_dir.name}-install.json"
+    if skill_dir.is_symlink():
+        return manifest_path.parent == skills_dir and manifest_path.name == manifest_name
+    current_manifest = skill_dir / manifest_name
+    return manifest_path == current_manifest or (
+        manifest_path == skill_dir / "scripts" / manifest_name
+        and not current_manifest.exists()
+    )
+
+
+def discover_managed_installations_for_target(
+    spec: TargetSpec,
+    *,
+    for_list: bool = False,
+) -> list[InstallationStatus]:
     statuses: list[InstallationStatus] = []
-    for path in iter_managed_manifest_paths(spec.skill_dir.parent) or ():
+    skills_dir = spec.skill_dir.parent
+    for path in iter_managed_manifest_paths(skills_dir) or ():
         try:
             manifest = read_manifest_file(path)
             status = status_from_manifest(manifest, path)
-        except InstallerError:
+        except FileNotFoundError:
+            if for_list:
+                continue
+            raise
+        except OSError as error:
+            if for_list:
+                reason = error.strerror or str(error)
+                raise InstallerError(
+                    f"could not read install manifest: {path}: {reason}"
+                ) from error
+            raise
+        except (InstallerError, UnicodeDecodeError):
+            continue
+        if for_list and not managed_manifest_location_matches(
+            skills_dir, status, path
+        ):
             continue
         if (
             status.agent != spec.agent
             or status.scope != spec.scope
-            or status.repo_target != spec.repo_target
+            or (not for_list and status.repo_target != spec.repo_target)
         ):
             continue
         statuses.append(status)

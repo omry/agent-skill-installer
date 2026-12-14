@@ -75,6 +75,10 @@ asi --no-ui install ./my-skill \
 Add [`--dry-run`](docs/installing-skills.md#preview-an-install) to preview a
 local directory or wheel without changing the target or running builds.
 
+Run [`asi list`](docs/installing-skills.md#list-installed-skills) to see
+ASI-managed skills across agents. Use `asi --verbose list my-skill` for
+installed paths and source details, or `asi list --json` for scripts.
+
 ## Documentation
 
 | Audience | Start here |
