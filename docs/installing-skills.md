@@ -381,6 +381,38 @@ asks whether to install an editable symlink or a copied snapshot. If the source
 contains multiple skills, the UI prompts for source skill selection and defaults
 to no selected skills.
 
+## List Installed Skills
+
+`asi list` shows one row per ASI-managed installation, with the installed
+name, agent, scope, install mode, and version. It reads local manifests
+without prompting, changing files, or checking for updates. Skills installed
+outside ASI are omitted.
+
+```bash
+asi list
+asi list --agent codex,claude --scope global
+asi list --target-dir ~/dev/project
+asi list --repo
+asi --verbose list my-skill
+asi list --scope dir --json
+```
+
+By default, ASI checks all agents' global homes, the current directory, and
+the nearest enclosing Git or Sapling root. Use `--agent` with a single name,
+a comma-separated list, or `all`. A positional name matches the exact
+installed name, including any rename.
+
+Use `--scope dir` to exclude global homes. `--target-dir PATH` selects only
+that directory. `--repo` selects only the repository root found from that
+path or the current directory and fails if there is no repository. Both
+options imply directory scope and conflict with `--scope global`.
+
+`--json` returns an array sorted by `skill`, `agent`, `scope`, and installed
+`path`. Each record also includes `mode`, `version`, `package`, `source_url`,
+`source_path`, `source_ref`, and `source_commit`. The source path can be an
+editable directory, a wheel file, or a path within a GitHub repository.
+Missing metadata is `null`. No matches returns `[]` with exit status zero.
+
 ## Uninstall
 
 Uninstall a skill installed by this tool:

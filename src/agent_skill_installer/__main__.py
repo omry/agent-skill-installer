@@ -58,6 +58,7 @@ from .installer import (
     declared_skill_name,
     default_repo_path,
     discover_managed_installations,
+    discover_managed_installations_for_target,
     download_github_archive,
     emit_warnings,
     find_repo_root,
@@ -71,6 +72,7 @@ from .installer import (
     replacement_installation,
     remove_created_dirs,
     resolve_repo_root,
+    resolve_target_directory,
     running_on_tty,
     split_source_url,
     stage_install_target,
@@ -310,6 +312,20 @@ def command_parsers(prog: str, *, scopes: Sequence[str]):
         "--skill-name",
         help="Installed skill directory name to remove.",
     )
+
+    if prog == CLI_NAME:
+        listing = subparsers.add_parser(
+            "list",
+            help="List ASI-managed skills.",
+            description=(
+                "List ASI-managed skills in agent homes, the current directory, "
+                "and the enclosing repository. --target-dir or --repo selects "
+                "only that directory or repository root."
+            ),
+        )
+        add_target_args(listing, scopes)
+        listing.add_argument("skill_name", nargs="?", metavar="NAME", help="Exact installed name.")
+        listing.add_argument("--json", action="store_true", help="Print a JSON array.")
 
     return parser, install, source
 
@@ -1549,14 +1565,6 @@ def matching_uninstall_statuses(args: argparse.Namespace) -> list[InstallationSt
         gemini_home=getattr(args, "gemini_home", None),
         antigravity_home=getattr(args, "antigravity_home", None),
     )
-    skill_name = getattr(args, "skill_name", None)
-    if skill_name is not None:
-        normalized = normalize_skill_name(skill_name)
-        statuses = [
-            status
-            for status in statuses
-            if installation_name(status) == normalized
-        ]
     agent = getattr(args, "agent", None)
     if agent is not None:
         selected_agents = set(normalize_agents([agent]))
@@ -1572,6 +1580,15 @@ def matching_uninstall_statuses(args: argparse.Namespace) -> list[InstallationSt
             for status in statuses
             if status.scope == scope
         ]
+    return matching_installations(statuses, getattr(args, "skill_name", None))
+
+
+def matching_installations(
+    statuses: list[InstallationStatus], skill_name: str | None
+) -> list[InstallationStatus]:
+    if skill_name is not None:
+        name = normalize_skill_name(skill_name)
+        statuses = [status for status in statuses if installation_name(status) == name]
     return sorted(
         statuses,
         key=lambda status: (
@@ -1581,6 +1598,88 @@ def matching_uninstall_statuses(args: argparse.Namespace) -> list[InstallationSt
             str(status.skill_dir or ""),
         ),
     )
+
+
+def human_list_value(value: object) -> str:
+    return "".join(
+        character if character.isprintable() else repr(character)[1:-1]
+        for character in str(value)
+    )
+
+
+def list_targets(args: argparse.Namespace) -> Iterable[tuple[str, Path | None]]:
+    if args.repo is not None or args.repo_target:
+        if args.scope == "global":
+            raise UsageError("--scope global cannot be combined with --target-dir or --repo")
+        directory = resolve_target_directory(args.repo)
+        yield "dir", resolve_repo_root(directory) if args.repo_target else directory
+        return
+    if args.scope != "dir":
+        yield "global", None
+    if args.scope != "global":
+        directory = resolve_target_directory(None)
+        yield "dir", directory
+        root = find_repo_root(directory)
+        if root is not None and root != directory:
+            yield "dir", root
+
+
+def list_installations(args: argparse.Namespace) -> None:
+    project = generic_project()
+    agents = normalize_agents([args.agent if args.agent is not None else "all"])
+    statuses = []
+    for scope, directory in list_targets(args):
+        for agent in agents:
+            spec = target_spec(
+                project, agent, scope, repo=directory, home=args.home,
+                codex_home=args.codex_home, claude_home=args.claude_home,
+                gemini_home=args.gemini_home, antigravity_home=args.antigravity_home,
+            )
+            # Both plain and --repo installs can occupy the same directory.
+            statuses.extend(
+                discover_managed_installations_for_target(
+                    spec, for_list=True
+                )
+            )
+
+    records = [
+        {
+            "skill": installation_name(status),
+            "agent": status.agent,
+            "scope": status.scope,
+            "mode": status.install_mode,
+            "version": status.version,
+            "path": str(status.skill_dir),
+            "package": status.package_name,
+            "source_url": status.source_url,
+            "source_path": status.source_path or status.source_dir,
+            "source_ref": status.source_ref,
+            "source_commit": status.source_commit,
+        }
+        for status in matching_installations(statuses, args.skill_name)
+    ]
+    if args.json:
+        print(json.dumps(records, indent=2))
+    elif not records:
+        print("No matching ASI-managed skills found.")
+    elif args.verbose:
+        for index, record in enumerate(records):
+            if index:
+                print()
+            for key, value in record.items():
+                if value is not None:
+                    label = "Source URL" if key == "source_url" else key.replace("_", " ").capitalize()
+                    print(f"{label}: {human_list_value(value)}")
+    else:
+        columns = ("skill", "agent", "scope", "mode", "version")
+        rows = [[key.upper() for key in columns]]
+        rows.extend(
+            [human_list_value(record[key]) if record[key] else "-" for key in columns]
+            for record in records
+        )
+        widths = [max(map(len, column)) for column in zip(*rows)]
+        for row in rows:
+            print("  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
 
 
 def apply_uninstall_status(
@@ -3575,6 +3674,9 @@ def run_cli(parser: argparse.ArgumentParser, argv: list[str] | None) -> int:
     args = parser.parse_args(argv)
     try:
         ensure_arg_defaults(args)
+        if args.command == "list":
+            list_installations(args)
+            return 0
         prepare_source(args)
         if args.github_ref is not None and not args.github_ref.strip():
             raise UsageError("--github-ref must not be empty")
