@@ -113,14 +113,19 @@ For other build backends, configure the equivalent package-data rule so the
 built wheel contains `SKILL.md`, optional `agent-skill-installer.yaml`, and the
 payload files.
 
-Verify the built artifact before publishing:
+Before publishing, preview the files ASI would deploy from the built wheel.
+You can run this check outside a repository.
 
 ```bash
 asi --no-ui install dist/your_skill_package-1.2.3-py3-none-any.whl \
-  --agent codex \
-  --scope dir \
-  --repo
+  --dry-run --agent codex --scope dir
 ```
+
+Check that the file list includes `SKILL.md` and the expected scripts and
+assets. ASI lists `agent-skill-installer.yaml` separately when present.
+The [preview](installing-skills.md#preview-an-install) leaves the target
+unchanged. Companion file mappings come from the configuration. You still
+need a real install to verify the companion wheels.
 
 After publishing to PyPI, install by package requirement:
 

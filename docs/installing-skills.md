@@ -88,6 +88,27 @@ Bare names such as `awd` and `owner/repo` are reserved for future repository
 lookup. ASI reports an error even if a directory with that name exists.
 Use `./owner/repo` for the checkout or `github://owner/repo` for GitHub.
 
+### Preview an install
+
+Use `--dry-run` with a local directory or a wheel to check the selected
+skills, files, destinations, manifests, and hooks before installing.
+
+```bash
+asi --no-ui install ./my-skill --copy --dry-run --agent codex --scope global
+asi --no-ui install dist/my_skill-1.0-py3-none-any.whl --dry-run --agent codex --scope dir
+```
+
+The preview uses the same skill selection, renames, and ownership checks as
+an install. For local directories, the default editable mode links the entire
+source directory and skips companion packages. Use `--copy` to see the
+filtered payload. Include a flag such as `--enable-codex-hooks` to preview
+new runtime hooks. A preview never asks for replacement confirmation.
+
+ASI reads the source and existing target state without changing either.
+It lists companion packages and their declared file mappings without
+downloading, building, or checking those packages. GitHub, PyPI, `--rev`,
+and `--build-from-source` are unavailable in a dry run.
+
 ### Migrating existing scripts
 
 Use `asi` or `python -m agent_skill_installer` with the current syntax.
