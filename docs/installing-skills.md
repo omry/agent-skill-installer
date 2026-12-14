@@ -51,10 +51,10 @@ see [issue #14](https://github.com/omry/agent-skill-installer/issues/14).
 python -m pip install agent-skill-installer
 ```
 
-Run the text UI from a terminal:
+The package name stays `agent-skill-installer`. Run the text UI from a terminal with `asi`.
 
 ```bash
-agent-skill-installer
+asi
 ```
 
 When the UI starts from a checkout that contains `SKILL.md` or
@@ -68,11 +68,53 @@ requires a skill name, an agent target, and a scope.
 
 ## Install Sources
 
-Install from PyPI:
+Pass one source after `asi install`. In a terminal, ASI prompts for any
+remaining choices.
 
 ```bash
-agent-skill-installer --no-ui install \
-  --pypi-package your-skill-package \
+asi install github://OWNER/REPO
+asi install 'github://OWNER/REPO?ref=release/v1'
+asi install pypi://your-skill-package
+asi install ./my-skill
+asi install dist/my_skill-1.0-py3-none-any.whl
+```
+
+Use an explicit path for a local directory. `./awd`, `file:awd`, and
+`file:./awd` select the same local directory. On Unix, `/awd`, `file:/awd`,
+and `file:///awd` all select the absolute path `/awd`. A local path ending
+in `.whl` selects a wheel automatically.
+
+Bare names such as `awd` and `owner/repo` are reserved for future repository
+lookup. ASI reports an error even if a directory with that name exists.
+Use `./owner/repo` for the checkout or `github://owner/repo` for GitHub.
+
+### Migrating existing scripts
+
+Use `asi` or `python -m agent_skill_installer` with the current syntax.
+Only `agent-skill-installer` accepts the legacy options. It also accepts the
+current syntax and emits one deprecation warning each time it runs.
+
+To migrate a script, update its arguments first, then change the command to
+`asi`. The legacy executable and its options will be removed together after
+several major releases.
+
+| Legacy syntax | Current syntax |
+| --- | --- |
+| `agent-skill-installer` | `asi` |
+| `--skill-path awd` or `--local-repo awd` | `./awd` or `file:awd` |
+| `--wheel-file dist/pkg.whl` or `--wheel dist/pkg.whl` | `dist/pkg.whl` |
+| `--github-url https://github.com/OWNER/REPO --github-ref v1 --github-path skills/a` | `'github://OWNER/REPO/skills/a?ref=v1'` |
+| `--pypi-package demo==1.2` | `'pypi://demo?version=1.2'` |
+| `--src-skill NAME` | `--skill NAME` |
+| `--skill-name NEW` on install | `--rename SRC:NEW` |
+| `--scope repo` | `--scope dir --repo` |
+
+Use one source per install. Uninstall still uses `--skill-name`.
+
+### PyPI
+
+```bash
+asi --no-ui install pypi://your-skill-package \
   --agent all \
   --scope global
 ```
@@ -82,16 +124,15 @@ resolves or builds. Add a version specifier when you want a pinned version or
 range:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --pypi-package your-skill-package==1.2.3 \
+asi --no-ui install 'pypi://your-skill-package?version=1.2.3' \
   --agent codex \
   --scope dir \
   --repo
 ```
 
 Version ranges and wildcards are also supported, for example
-`--pypi-package 'your-skill-package>=1.2,<2'` or
-`--pypi-package 'your-skill-package==1.*'`. Pip selects the matching
+`'pypi://your-skill-package>=1.2,<2'` or
+`'pypi://your-skill-package==1.*'`. Pip selects the matching
 distribution for the current Python and platform.
 
 PyPI source installs run `python -m pip wheel --no-deps --wheel-dir ...` in a
@@ -101,11 +142,10 @@ If the skill metadata declares external wheels, the installer uses the same pip
 wheel flow for each declared companion package, then copies only the declared
 files from the resulting wheel into the installed skill directory.
 
-Install from a local wheel file:
+### Local wheel
 
 ```bash
-agent-skill-installer --no-ui install \
-  --wheel-file dist/your_skill_package-1.2.3-py3-none-any.whl \
+asi --no-ui install dist/your_skill_package-1.2.3-py3-none-any.whl \
   --agent codex \
   --scope dir \
   --repo
@@ -142,19 +182,17 @@ wheel filename is rejected, because pip treats those as explicit targets that
 creates for the purpose, so a target string cannot be reinterpreted as a file
 that happens to sit in the caller's working directory.
 
-This makes the directory a trust boundary: any wheel in it matching the declared
-distribution and version is used. Install from a directory you control, and do
-not point `--wheel-file` at a shared download directory when the skill declares
-companions.
+Any wheel in that directory matching the declared distribution and version
+can be used. If the skill declares companions, install from a directory you
+control and avoid shared download directories.
 
 PyPI and ordinary GitHub installs resolve companions through the configured
 index. For builds from repository sources, see the revision examples below.
 
-Install from GitHub:
+### GitHub
 
 ```bash
-agent-skill-installer --no-ui install \
-  --github-url https://github.com/OWNER/REPO \
+asi --no-ui install github://OWNER/REPO \
   --agent codex \
   --scope dir \
   --repo
@@ -164,19 +202,18 @@ Repository-root GitHub installs use the `main` ref by default and look for
 `skill/SKILL.md` first, then root `SKILL.md`. You can point at a tree URL:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --github-url https://github.com/OWNER/REPO/tree/v1/packages/my-skill \
+asi --no-ui install https://github.com/OWNER/REPO/tree/v1/packages/my-skill \
   --agent claude \
   --scope global
 ```
 
-Or use explicit ref and path flags:
+Append the directory within the repository and use `?ref=` for a branch, tag,
+or commit. Quote URLs that contain shell metacharacters. Percent-encode
+special characters in query values, such as `?ref=release%2Bv1` for the
+branch `release+v1`.
 
 ```bash
-agent-skill-installer --no-ui install \
-  --github-url https://github.com/OWNER/REPO \
-  --github-ref v1 \
-  --github-path packages/my-skill \
+asi --no-ui install 'github://OWNER/REPO/packages/my-skill?ref=v1' \
   --agent codex \
   --scope dir \
   --repo
@@ -187,11 +224,11 @@ commands. Only use `--build-from-source` for a revision you trust. Its build
 code runs with your permissions and can fetch build dependencies.
 
 ```bash
-agent-skill-installer --no-ui install --agent codex --scope dir --target-dir ./project \
-  --github-url https://github.com/OWNER/REPO --github-ref "$REV" --build-from-source
+asi --no-ui install 'github://OWNER/REPO?ref=v1' --build-from-source \
+  --agent codex --scope dir --target-dir ./project
 
-agent-skill-installer --no-ui install --agent codex --scope dir --target-dir ./project \
-  --local-repo ./my-skill --rev "$REV" --build-from-source
+asi --no-ui install ./my-skill --rev v1 --build-from-source \
+  --agent codex --scope dir --target-dir ./project
 ```
 
 For a GitHub source build, supply a full commit SHA or a branch or tag name.
@@ -211,31 +248,29 @@ either bare or named. ASI rejects local paths and direct source references in
 `package` and runs package resolution from an empty directory. Revision
 snapshots reject symlinks.
 
-Install from a local skill directory or repository:
+### Local directory or repository
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path ./my-skill \
+asi --no-ui install ./my-skill \
   --editable \
   --agent codex \
   --scope dir \
   --repo
 ```
 
-`--skill-path` accepts a directory that contains `SKILL.md`, a repository that
+A local source can be a directory that contains `SKILL.md`, a repository that
 contains `skill/SKILL.md`, or a parent directory whose immediate children are
 skill directories. Local installs default to editable symlinks, so changes are
 visible immediately during development. Use `--copy` to install a snapshot of
-the current files instead. `--local-repo` is an alias for `--skill-path`.
+the current files instead.
 
 When a source contains more than one skill, non-interactive installs require an
-explicit selection:
+explicit selection. Repeat `--skill` to select multiple source skills.
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path ./skills-root \
-  --src-skill skill-one \
-  --src-skill skill-two \
+asi --no-ui install ./skills-root \
+  --skill skill-one \
+  --skill skill-two \
   --agent codex \
   --scope dir \
   --repo
@@ -243,16 +278,15 @@ agent-skill-installer --no-ui install \
 
 Use `--all-src-skills` to intentionally install every discovered source skill,
 including skills added to that source in the future. Use `--rename SRC:DST` to
-select and rename a source skill, or `--src-skill SRC --dst-skill DST` to rename
-one explicitly selected source skill. The older `--skill-name` option remains a
-compatibility alias for single-skill installs.
+select and rename a source skill, or `--skill SRC --dst-skill DST` to rename
+one explicitly selected source skill.
 
 Renaming changes the installed directory only. `SKILL.md` frontmatter is copied
 as-is, so a rename leaves the skill declaring its original name, and the
 installer warns when the two disagree:
 
 ```
-agent-skill-installer: warning: installing into skill directory renamed-skill
+asi: warning: installing into skill directory renamed-skill
 but SKILL.md frontmatter declares name: example-skill; the installer copies
 frontmatter as-is, so the installed skill keeps the declared name
 ```
@@ -272,9 +306,8 @@ installs ask for confirmation, with No selected by default. Unattended installs
 must also pass `--confirm-replacement`:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path ./my-skill \
-  --skill-name new-name \
+asi --no-ui install ./my-skill \
+  --rename my-skill:new-name \
   --replace-skill old-name --confirm-replacement \
   --agent claude --scope global
 ```
@@ -332,7 +365,7 @@ to no selected skills.
 Uninstall a skill installed by this tool:
 
 ```bash
-agent-skill-installer --no-ui uninstall \
+asi --no-ui uninstall \
   --skill-name my-skill \
   --agent codex \
   --scope dir \
@@ -394,5 +427,5 @@ Pass the global `--verbose` option before the subcommand to print installed
 skill, source, instruction, and runtime-hook paths:
 
 ```bash
-agent-skill-installer --no-ui --verbose install ...
+asi --no-ui --verbose install ...
 ```

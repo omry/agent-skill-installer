@@ -4,6 +4,7 @@ import base64
 import fnmatch
 import json
 import os
+import re
 import shlex
 import stat
 import shutil
@@ -1014,6 +1015,19 @@ def strip_dot_git(repo: str) -> str:
     return repo[:-4] if repo.endswith(".git") else repo
 
 
+def split_source_url(url: str, parameter: str) -> tuple[str, str | None]:
+    scheme, _, rest = url.partition("://")
+    location, _, query = rest.partition("?")
+    if not location or "#" in rest:
+        raise InstallerError(f"Invalid {scheme} source URL")
+    if not query:
+        return location, None
+    pairs = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    if len(pairs) != 1 or pairs[0][0] != parameter or not pairs[0][1].strip():
+        raise InstallerError(f"Expected one non-empty ?{parameter}= value for {scheme}://")
+    return location, pairs[0][1]
+
+
 def parse_github_url(
     url: str,
     *,
@@ -1036,6 +1050,19 @@ def parse_github_url(
             raise InstallerError("GitHub SSH URL must look like git@github.com:OWNER/REPO.git")
         owner, repo = parts
         repo = strip_dot_git(repo)
+    elif text.startswith("github://"):
+        location, url_ref = split_source_url(text, "ref")
+        owner, _, rest = location.partition("/")
+        repo, _, url_path = rest.partition("/")
+        repo = strip_dot_git(repo)
+        if (not re.fullmatch(r"[A-Za-z0-9-]+", owner)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo) or repo in {".", ".."}):
+            raise InstallerError("Expected github://OWNER/REPO[/PATH]?ref=REF")
+        if ref is not None and url_ref is not None:
+            raise InstallerError("Use either ?ref= or --github-ref")
+        if path is not None and url_path:
+            raise InstallerError("Specify the GitHub path only once")
+        text = f"https://github.com/{owner}/{repo}"
     else:
         parsed = urllib.parse.urlparse(text)
         host = parsed.netloc.lower()

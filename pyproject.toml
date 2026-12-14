@@ -40,7 +40,8 @@ Issues = "https://github.com/omry/agent-skill-installer/issues"
 Documentation = "https://github.com/omry/agent-skill-installer#readme"
 
 [project.scripts]
-agent-skill-installer = "agent_skill_installer.__main__:main"
+asi = "agent_skill_installer.__main__:main"
+agent-skill-installer = "agent_skill_installer.legacy:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

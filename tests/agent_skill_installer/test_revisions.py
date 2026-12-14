@@ -9,7 +9,7 @@ import zipfile
 import pytest
 
 from agent_skill_installer import __main__ as cli
-from agent_skill_installer import revisions
+from agent_skill_installer import legacy, revisions
 
 GITHUB = ["--github-url", "https://github.com/example/demo", "--github-ref", "topic"]
 COMMIT = "a" * 40
@@ -64,7 +64,7 @@ def install(tmp_path, monkeypatch):
     monkeypatch.delenv("PIP_FIND_LINKS", raising=False)
 
     def invoke(*args):
-        return cli.main([
+        return legacy.main([
             "--no-ui", "install", "--scope", "dir", "--agent", "codex",
             "--target-dir", str(tmp_path / "target"), "--home", str(tmp_path / "home"),
             "--skill-name", "demo", *args,
@@ -125,7 +125,8 @@ def github_archive(monkeypatch, files, *, mock_ref=True):
 
 
 @pytest.mark.parametrize("published", [False, True])
-def test_github_build_replaces_editable(tmp_path, monkeypatch, capsys, install, published):
+@pytest.mark.parametrize("selector", [GITHUB, ["github://example/demo?ref=topic"]])
+def test_github_build_replaces_editable(tmp_path, monkeypatch, capsys, install, published, selector):
     local = tmp_path / "local"
     (local / "bin").mkdir(parents=True)
     (local / "SKILL.md").write_text("instructions B")
@@ -142,7 +143,7 @@ def test_github_build_replaces_editable(tmp_path, monkeypatch, capsys, install, 
         assert install("--skill-path", str(local), "--editable") == 0
         assert installed(tmp_path).is_symlink()
     downloads = github_archive(monkeypatch, FILES)
-    assert install(*GITHUB, "--build-from-source") == 0
+    assert install(*selector, "--build-from-source") == 0
     assert_revision(tmp_path, capsys, "topic", COMMIT)
     assert (local / "bin/tool").read_text() == "tool B"
     assert [ref for ref, _ in downloads] == [COMMIT]
@@ -382,7 +383,7 @@ def test_empty_github_ref_fails_before_resolution(
     if not terminal:
         arguments.insert(0, "--no-ui")
 
-    assert cli.main(arguments) == 2
+    assert legacy.main(arguments) == 2
     assert "--github-ref must not be empty" in capsys.readouterr().err
     assert not (tmp_path / "target").exists()
 

@@ -35,8 +35,7 @@ file into `bin/demo-tool`.
 For a local copied install from the repository root:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --skill-path examples/companion-wheel-skill/skill-package/companion_wheel_skill/skill \
+asi --no-ui install ./examples/companion-wheel-skill/skill-package/companion_wheel_skill/skill \
   --copy \
   --agent codex \
   --scope dir \

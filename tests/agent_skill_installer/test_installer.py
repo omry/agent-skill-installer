@@ -29,6 +29,7 @@ from agent_skill_installer.config import (
     InstallerConfig,
     load_installer_config_text,
 )
+from agent_skill_installer import legacy
 from agent_skill_installer.__main__ import (
     build_parser as build_generic_parser,
     complete_with_ui as complete_generic_with_ui,
@@ -1928,6 +1929,29 @@ def test_parse_github_url_supports_overrides_and_blob_path() -> None:
     assert source.path.as_posix() == "packages/demo/skill"
 
 
+def test_github_source_url_matches_explicit_url_and_path() -> None:
+    assert parse_github_url("github://example/demo?ref=release%2Bv1").ref == "release+v1"
+    assert parse_github_url("github://example/demo") == parse_github_url("https://github.com/example/demo")
+    assert parse_github_url("github://example/demo/skills/a?ref=release/v1") == parse_github_url(
+        "https://github.com/example/demo", ref="release/v1", path="skills/a"
+    )
+
+
+@pytest.mark.parametrize("source", [
+    "github://owner", "github://owner/..", "github://owner/demo?ref=",
+    "github://owner/demo?ref=a&ref=b", "github://owner/demo?version=1",
+    "github://owner/demo@v1", "github://owner/demo/../outside", "github://owner/demo#ref",
+])
+def test_invalid_github_source_url(source: str) -> None:
+    with pytest.raises(InstallerError):
+        parse_github_url(source)
+
+
+def test_github_url_rejects_two_refs() -> None:
+    with pytest.raises(InstallerError, match="--github-ref"):
+        parse_github_url("github://owner/repo?ref=v1", ref="v2")
+
+
 def test_copy_pypi_wheel_skill_extracts_only_bundled_skill(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     wheel = make_skill_wheel(
@@ -2004,7 +2028,7 @@ def test_generic_wheel_install_uses_last_duplicate_skill_md(
     repo = make_repo(tmp_path / "repo")
     patch_generic_pypi_build(monkeypatch, wheel, "2.0.0")
 
-    result = generic_main(
+    result = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -2087,7 +2111,7 @@ installer:
     )
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui",
             "install",
@@ -2134,7 +2158,7 @@ def test_generic_console_installs_wheel_with_root_skill(tmp_path: Path, capsys) 
             "Metadata-Version: 2.1\nName: root-skill\nVersion: 1.2.3\n",
         )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--wheel-file",
@@ -3648,7 +3672,7 @@ installer:
 def test_installing_skills_docs_show_global_verbose_before_subcommand() -> None:
     docs = (Path(__file__).parents[2] / "docs" / "installing-skills.md").read_text()
 
-    assert "agent-skill-installer --no-ui --verbose install" in docs
+    assert "asi --no-ui --verbose install" in docs
 
 
 def test_codex_runtime_hook_docs_cover_skill_command_and_plugin_boundaries() -> None:
@@ -4060,7 +4084,7 @@ def test_textual_command_radio_arrow_navigation() -> None:
         if command == "uninstall":
             return None
         return (
-            f"agent-skill-installer --no-ui {command} "
+            f"asi --no-ui {command} "
             "--agent all --scope global"
         )
 
@@ -4167,7 +4191,7 @@ def test_textual_prompt_panels_fill_available_screen_width() -> None:
             {"name": "Uninstall", "value": "uninstall"},
         ],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui {value} --agent all --scope global"
+            f"asi --no-ui {value} --agent all --scope global"
         ),
         summary_builder=lambda value: f"{value} summary",
     )
@@ -4222,7 +4246,7 @@ def test_textual_command_preview_keeps_flow_background_without_command() -> None
         "",
         [],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui install --github-url {value}"
+            f"asi --no-ui install --github-url {value}"
             if str(value).strip()
             else None
         ),
@@ -4317,7 +4341,7 @@ def test_textual_checkbox_can_require_space_before_accepting_empty_selection() -
             {"name": "alpha", "value": "alpha", "kind": "skill"},
         ],
         command_preview_builder=lambda selected: (
-            "agent-skill-installer --no-ui install --all-src-skills"
+            "asi --no-ui install --all-src-skills"
             if list(selected)
             else None
         ),
@@ -4428,7 +4452,7 @@ def test_textual_version_validator_blocks_invalid_value() -> None:
         "",
         [],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui install --pypi-package {value}"
+            f"asi --no-ui install --pypi-package {value}"
             if str(value).strip()
             else None
         ),
@@ -5197,7 +5221,8 @@ def test_package_metadata_exposes_generic_console_app() -> None:
     assert 'name = "agent-skill-installer"' in pyproject
     assert f'version = "{__version__}"' in pyproject
     assert "[project.scripts]" in pyproject
-    assert 'agent-skill-installer = "agent_skill_installer.__main__:main"' in pyproject
+    assert 'asi = "agent_skill_installer.__main__:main"' in pyproject
+    assert 'agent-skill-installer = "agent_skill_installer.legacy:main"' in pyproject
 
 
 def test_python_module_entry_point_shows_generic_help() -> None:
@@ -5224,6 +5249,12 @@ def test_python_module_entry_point_shows_generic_help() -> None:
     )
 
     assert install_help.returncode == 0
+    assert "usage: asi install" in install_help.stdout
+    assert "github://OWNER/REPO" in install_help.stdout
+    assert "pypi://PACKAGE" in install_help.stdout
+    assert "--skill NAME" in install_help.stdout
+    assert "--src-skill" not in install_help.stdout
+    assert "--github-url" not in install_help.stdout
     assert "--target-dir PATH" in install_help.stdout
     assert "--target-dir REPO" not in install_help.stdout
     assert "--target-type" not in install_help.stdout
@@ -5329,8 +5360,8 @@ def test_generic_complete_with_ui_preview_uses_detected_local_source(
 
     assert prompter.choices[1][0]["value"] == "local"
     assert prompter.previews[0] == (
-        "agent-skill-installer --no-ui install "
-        "--skill-path skill --agent all --scope global"
+        "asi --no-ui install "
+        "./skill --agent all --scope global"
     )
     assert prompter.summaries[0] == "Installing a skill"
 
@@ -5379,16 +5410,16 @@ def test_generic_complete_with_ui_selects_local_install_source(
     ]
     assert prompter.previews[0] is None
     assert prompter.previews[1] == (
-        "agent-skill-installer --no-ui install "
-        "--skill-path skill --agent all --scope global"
+        "asi --no-ui install "
+        "./skill --agent all --scope global"
     )
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --agent all --scope global"
     )
     assert prompter.previews[3] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --editable "
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --editable "
         "--agent all --scope global"
     )
     checkout_name = Path.cwd().name
@@ -5458,8 +5489,8 @@ def test_generic_complete_with_ui_selects_local_copy_install_source(
 
     assert args.editable is False
     assert prompter.previews[3] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --copy --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --copy --agent all --scope global"
     )
     assert prompter.summaries[3] == (
         f"Installing a copy of skill-source from {source}"
@@ -5519,8 +5550,8 @@ def test_generic_complete_with_ui_selects_specific_directory(
     ]
     assert prompter.previews[5] is None
     assert prompter.previews[6] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --editable --agent codex "
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --editable --agent codex "
         f"--scope dir --target-dir {shlex.quote(str(repo))}"
     )
     assert prompter.summaries[6] == f"Directory: {repo} (repository: {repo})"
@@ -5783,8 +5814,8 @@ def test_generic_complete_with_ui_selects_wheel_file(
     ]
     assert prompter.previews[1] is None
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        f"--wheel-file {shlex.quote(str(wheel))} --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(wheel))} --agent all --scope global"
     )
     assert prompter.summaries[1] == "Installing from a local wheel file"
     assert prompter.summaries[2] == f"Installing from local wheel file {wheel}"
@@ -5938,7 +5969,7 @@ def test_generic_complete_with_ui_uses_entered_pypi_package(
     assert args.pypi_version is None
     assert requests == ["agent-workflow-dsl"]
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install --pypi-package agent-workflow-dsl "
+        "asi --no-ui install pypi://agent-workflow-dsl "
         "--agent all --scope global"
     )
 
@@ -6007,8 +6038,8 @@ def test_generic_complete_with_ui_selects_github_url_from_dropdown(
     assert prompter.previews[0] is None
     assert prompter.previews[1] is None
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        "--github-url https://github.com/example/recent-skill "
+        "asi --no-ui install "
+        "https://github.com/example/recent-skill "
         "--agent all --scope global"
     )
     assert prompter.summaries[2] == (
@@ -6175,7 +6206,7 @@ def test_generic_complete_with_ui_selects_installed_uninstall_target(
     assert prompter.previews[0] is None
     assert prompter.summaries[0] == "Uninstalling a skill"
     assert prompter.previews[1] == (
-        "agent-skill-installer --no-ui uninstall "
+        "asi --no-ui uninstall "
         f"--skill-name {project.skill_name} --agent all --scope global"
     )
     assert prompter.summaries[1] == f"Uninstalling {project.skill_name}"
@@ -6208,7 +6239,7 @@ def test_generic_complete_with_ui_selects_installed_uninstall_target(
         "Gemini CLI (experimental) User global - version 1.2.3",
     ]
     assert prompter.previews[-1] == (
-        "agent-skill-installer --no-ui uninstall "
+        "asi --no-ui uninstall "
         f"--skill-name {project.skill_name} --agent all --scope global"
     )
     results = run_generic_uninstall(args)
@@ -6235,7 +6266,7 @@ def test_generic_uninstall_target_labels_github_ref_as_source(
         "agent_skill_installer.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
-    assert generic_main(
+    assert legacy.main(
         [
             "install",
             "--github-url",
@@ -6286,7 +6317,7 @@ def test_generic_console_installs_and_uninstalls_local_skill(
     source = make_skill(tmp_path / "skill-source")
     repo = make_repo(tmp_path / "repo")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6313,7 +6344,7 @@ def test_generic_console_installs_and_uninstalls_local_skill(
     assert skill_dir.resolve() == source
     assert (skill_dir / "SKILL.md").read_text() == "example skill\n"
 
-    uninstall_code = generic_main(
+    uninstall_code = legacy.main(
         [
             "uninstall",
             "--skill-name",
@@ -6340,7 +6371,7 @@ def test_generic_console_repo_alias_still_targets_directory(
     source = make_skill(tmp_path / "skill-source")
     repo = make_repo(tmp_path / "repo")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6373,7 +6404,7 @@ def test_generic_console_dir_scope_installs_plain_directory(
     target = tmp_path / "plain-directory"
     target.mkdir()
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6405,7 +6436,7 @@ def test_generic_console_can_copy_local_skill(
     source = make_skill(tmp_path / "skill-source")
     repo = make_repo(tmp_path / "repo")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6434,6 +6465,156 @@ def test_generic_console_can_copy_local_skill(
     assert (skill_dir / "SKILL.md").read_text() == "example skill\n"
 
 
+def test_positional_source_is_exclusive_with_explicit_flags() -> None:
+    with pytest.raises(SystemExit) as error:
+        legacy.build_parser().parse_args(["install", "./local", "--github-url", "example/demo"])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("source", [
+    "./awd", "file:awd", "file:./awd", "file://awd",
+])
+def test_local_source_forms(source, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    skill = make_skill(tmp_path / "awd")
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) == 0
+    assert (tmp_path / ".codex/skills/awd").resolve() == skill
+    assert "deprecated" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("prefix", ["", "file:", "file://"])
+def test_absolute_local_sources(prefix, tmp_path) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", prefix + str(tmp_path)])
+    generic.prepare_source(args)
+    assert args.skill_path == tmp_path
+
+
+@pytest.mark.parametrize("source", ["awd", "owner/repo", "owner/repo@v1"])
+def test_reserved_names_never_select_a_checkout(source, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / source).mkdir(parents=True)
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) == 2
+    assert f"./{source}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", [
+    "--skill-path", "--local-repo", "--wheel-file", "--wheel", "--github-url",
+    "--github-path", "--github-ref", "--pypi-package", "--src-skill", "--skill-name",
+])
+def test_legacy_install_options_only_on_old_command(option, capsys) -> None:
+    argv = ["install", option, "value"]
+    legacy.build_parser().parse_args(argv)
+    with pytest.raises(SystemExit) as error:
+        generic_main(argv)
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert option in message and "deprecated" not in message
+
+
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+def test_legacy_repo_scope_only_on_old_command(command, capsys) -> None:
+    argv = [command, "--scope", "repo"]
+    legacy.build_parser().parse_args(argv)
+    with pytest.raises(SystemExit) as error:
+        generic_main(argv)
+    assert error.value.code == 2
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_single_legacy_warning_for_old_install(tmp_path, capsys) -> None:
+    source = make_skill_collection(tmp_path / "skills")
+    assert legacy.main([
+        "--no-ui", "install", "--local-repo", str(source), "--src-skill", "skill-one",
+        "--skill", "skill-two", "--scope", "dir", "--target-dir", str(tmp_path), "--agent", "codex",
+    ]) == 0
+    assert capsys.readouterr().err.count("deprecated") == 1
+    for name in ("skill-one", "skill-two"):
+        assert (tmp_path / ".codex/skills" / name).resolve() == source / name
+
+
+@pytest.mark.parametrize("source", ["file:", "pypi://", "pypi://a?ref=v1",
+                                    "pypi://a?version=", "pypi://a?version=1&version=2"])
+def test_invalid_source_rejected_before_install(source, capsys) -> None:
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) != 0
+    assert "deprecated" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag, path", [("--skill-path", "demo.whl"), ("--wheel-file", "demo.zip")])
+def test_preview_preserves_explicit_source_type(flag, path) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    parser = legacy.build_parser()
+    args = parser.parse_args(["install", flag, path])
+    preview = shlex.split(generic.build_no_ui_command(args))
+    if flag == "--skill-path":
+        assert preview[0] == "asi"
+        parser = build_generic_parser()
+    else:
+        assert preview[0] == "agent-skill-installer"
+    replay = parser.parse_args(preview[1:])
+    generic.ensure_arg_defaults(replay)
+    generic.prepare_source(replay)
+    assert (replay.skill_path, replay.wheel_file) == (args.skill_path, args.wheel_file)
+
+
+@pytest.mark.parametrize("flag", ["--help", "--version"])
+def test_legacy_command_warns_even_on_early_exit(flag, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        legacy.main([flag])
+    assert exc.value.code == 0
+    assert capsys.readouterr().err.count("deprecated") == 1
+
+
+@pytest.mark.parametrize("source", ["./--force", "./-demo", "./-demo/subdir"])
+def test_no_ui_preview_preserves_dash_leading_local_source(source: str) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", source])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    replay = build_generic_parser().parse_args(preview[1:])
+    generic.prepare_source(replay)
+
+    assert replay.skill_path == Path(source)
+    assert replay.force is False
+
+
+def test_no_ui_preview_preserves_dash_leading_wheel_source() -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", "./-dist/demo.whl"])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    replay = build_generic_parser().parse_args(preview[1:])
+    generic.prepare_source(replay)
+
+    assert replay.wheel_file == Path("-dist/demo.whl")
+
+
+def test_local_source_and_preview_preserve_selection(tmp_path: Path, monkeypatch) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "example").mkdir()
+    source = make_skill_collection(tmp_path / "example/demo")
+    args = build_generic_parser().parse_args([
+        "install", "./example/demo", "--skill", "skill-two",
+        "--agent", "codex", "--scope", "dir",
+    ])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    assert preview[0] == "asi"
+    assert "--skill" in preview
+    assert generic_main(preview[1:]) == 0
+    skills = tmp_path / ".codex/skills"
+    assert (skills / "skill-two").resolve() == source / "skill-two"
+    assert not (skills / "skill-one").exists()
+    assert generic_main(["--no-ui", "install", "example/demo", "--editable",
+                         "--agent", "codex", "--scope", "dir"]) == 2
+
+
 def test_generic_console_requires_explicit_selection_for_multi_skill_source(
     tmp_path: Path,
     capsys,
@@ -6441,7 +6622,7 @@ def test_generic_console_requires_explicit_selection_for_multi_skill_source(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6459,7 +6640,7 @@ def test_generic_console_requires_explicit_selection_for_multi_skill_source(
 
     assert exit_code == 2
     assert "multiple source skills are available" in output.err
-    assert "--src-skill skill-one" in output.err
+    assert "--skill skill-one" in output.err
     assert "--all-src-skills" in output.err
     assert not (repo / ".codex").exists()
 
@@ -6471,7 +6652,7 @@ def test_generic_console_installs_all_selected_local_source_skills(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6502,7 +6683,7 @@ def test_generic_console_installs_all_selected_local_source_skills_editable(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6538,7 +6719,7 @@ def test_generic_multi_skill_uninstall_cleans_up_after_creator_removed_first(
     source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6559,7 +6740,7 @@ def test_generic_multi_skill_uninstall_cleans_up_after_creator_removed_first(
     assert (repo / ".codex" / "skills" / "skill-one").exists()
     assert (repo / ".codex" / "skills" / "skill-two").exists()
 
-    first_uninstall = generic_main(
+    first_uninstall = legacy.main(
         [
             "uninstall",
             "--skill-name",
@@ -6580,7 +6761,7 @@ def test_generic_multi_skill_uninstall_cleans_up_after_creator_removed_first(
     assert (repo / "AGENTS.md").exists()
     assert "SKILL-TWO-DISCOVERABILITY" in (repo / "AGENTS.md").read_text()
 
-    second_uninstall = generic_main(
+    second_uninstall = legacy.main(
         [
             "uninstall",
             "--skill-name",
@@ -6608,7 +6789,7 @@ def test_generic_multi_skill_upgrade_propagates_sibling_hook_ownership(
     source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6640,7 +6821,7 @@ def test_generic_multi_skill_upgrade_propagates_sibling_hook_ownership(
         json.dumps(skill_two_manifest, indent=2, sort_keys=True) + "\n"
     )
 
-    upgrade_code = generic_main(
+    upgrade_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6663,7 +6844,7 @@ def test_generic_multi_skill_upgrade_propagates_sibling_hook_ownership(
     assert skill_two_manifest["created_hook_file"] is True
 
     for skill_name in ("skill-one", "skill-two"):
-        uninstall_code = generic_main(
+        uninstall_code = legacy.main(
             [
                 "uninstall",
                 "--skill-name",
@@ -6692,7 +6873,7 @@ def test_generic_multi_skill_uninstall_preserves_preexisting_empty_containers(
     (repo / ".codex" / "skills").mkdir(parents=True)
     (repo / "AGENTS.md").write_text("")
 
-    install_code = generic_main(
+    install_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6712,7 +6893,7 @@ def test_generic_multi_skill_uninstall_preserves_preexisting_empty_containers(
     assert install_code == 0
 
     for skill_name in ("skill-one", "skill-two"):
-        uninstall_code = generic_main(
+        uninstall_code = legacy.main(
             [
                 "uninstall",
                 "--skill-name",
@@ -6752,7 +6933,7 @@ def test_generic_console_installs_all_selected_github_source_skills(
         lambda _source, _download_dir: archive,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--github-url",
@@ -6798,7 +6979,7 @@ def test_generic_console_src_skill_matches_single_github_child_directory(
         lambda _source, _download_dir: archive,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--github-url",
@@ -6837,7 +7018,7 @@ def test_generic_console_src_skill_matches_single_wheel_child_directory(
         skills={"skills/skill-one": "wheel one\n"},
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--wheel-file",
@@ -6872,7 +7053,7 @@ def test_generic_console_renames_single_selected_source_skill(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6911,7 +7092,7 @@ def test_generic_console_rejects_dst_skill_without_explicit_source(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -6930,7 +7111,7 @@ def test_generic_console_rejects_dst_skill_without_explicit_source(
     output = capsys.readouterr()
 
     assert exit_code == 2
-    assert "--dst-skill requires exactly one --src-skill" in output.err
+    assert "--dst-skill requires exactly one --skill" in output.err
     assert "--rename skill-one:renamed-skill" in output.err
 
 
@@ -6941,7 +7122,7 @@ def test_generic_console_rename_implies_source_selection(
     source = make_skill_collection(tmp_path / "skills-root")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--skill-path",
@@ -7129,7 +7310,7 @@ def test_generic_multi_skill_install_reports_all_rollback_cleanup_failures(
 
 
 def test_generic_console_rejects_copy_without_local_skill_path(capsys) -> None:
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui",
             "install",
@@ -7145,7 +7326,7 @@ def test_generic_console_rejects_copy_without_local_skill_path(capsys) -> None:
     output = capsys.readouterr()
 
     assert exit_code == 2
-    assert "--copy requires --skill-path" in output.err
+    assert "--copy requires a local directory" in output.err
 
 
 def test_generic_console_installs_local_repo_with_skill_subdir(
@@ -7155,7 +7336,7 @@ def test_generic_console_installs_local_repo_with_skill_subdir(
     source_repo = make_skill_checkout(tmp_path / "local-skill-repo")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--local-repo",
@@ -7231,7 +7412,7 @@ installer:
         fake_build_external_wheel,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui",
             "install",
@@ -7263,7 +7444,14 @@ installer:
     )
 
 
+@pytest.mark.parametrize("selector", [
+    ["--github-url", "https://github.com/example/demo", "--github-ref", "v2"],
+    ["github://example/demo?ref=v2"],
+    ["https://github.com/example/demo", "--github-ref", "v2"],
+    ["HTTPS://github.com/example/demo.whl", "--github-ref", "v2"],
+])
 def test_generic_console_installs_github_skill(
+    selector,
     tmp_path: Path,
     monkeypatch,
     capsys,
@@ -7276,19 +7464,18 @@ def test_generic_console_installs_github_skill(
         lambda _source, _download_dir: archive,
     )
 
-    exit_code = generic_main(
+    invoke = legacy.main if "--github-ref" in selector else generic_main
+    exit_code = invoke(
         [
             "install",
-            "--github-url",
-            "https://github.com/example/demo",
-            "--github-ref",
-            "v2",
-            "--skill-name",
-            "demo-skill",
+            *selector,
+            "--rename",
+            "demo.whl:demo-skill" if selector[0].startswith("HTTPS:") else "demo:demo-skill",
             "--agent",
             "codex",
             "--scope",
-            "repo",
+            "dir",
+            "--repo",
             "--target-dir",
             str(repo),
             "--home",
@@ -7313,8 +7500,13 @@ def test_generic_console_installs_github_skill(
             description="",
         ),
         skill_dir,
-    )["source_url"] == "https://github.com/example/demo"
-    assert load_recent_github_urls(home) == ["https://github.com/example/demo"]
+    )["source_url"] == (
+        "HTTPS://github.com/example/demo.whl"
+        if selector[0].startswith("HTTPS:")
+        else "https://github.com/example/demo"
+    )
+    source = selector[1] if selector[0] == "--github-url" else selector[0]
+    assert load_recent_github_urls(home) == [source]
 
 
 def test_generic_console_github_install_uses_embedded_payload_selection(
@@ -7343,7 +7535,7 @@ installer:
         lambda _source, _download_dir: archive,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui",
             "install",
@@ -7384,7 +7576,7 @@ def test_generic_console_does_not_remember_failed_github_install(
         lambda _source, _download_dir: archive_path,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--github-url",
@@ -7421,12 +7613,12 @@ def test_generic_console_installs_pypi_skill(
     exit_code = generic_main(
         [
             "install",
-            "--pypi-package",
-            "example-agent-skill==2.0.0",
+            "pypi://example-agent-skill?version=2.0.0",
             "--agent",
             "codex",
             "--scope",
-            "repo",
+            "dir",
+            "--repo",
             "--target-dir",
             str(repo),
             "--home",
@@ -7460,7 +7652,7 @@ def test_generic_console_installs_pypi_skill_with_package_spec(
     requests: list[str] = []
     patch_generic_pypi_build(monkeypatch, wheel, "2.0.0", requests)
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -7499,7 +7691,7 @@ def test_generic_console_installs_latest_pypi_skill_without_version(
     requests: list[str] = []
     patch_generic_pypi_build(monkeypatch, wheel, "2.1.0", requests)
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -7534,7 +7726,7 @@ def test_generic_console_installs_pypi_skill_with_version_range(
     requests: list[str] = []
     patch_generic_pypi_build(monkeypatch, wheel, "2.5.0", requests)
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -7572,7 +7764,7 @@ def test_generic_console_installs_pypi_skill_with_wildcard_version(
     requests: list[str] = []
     patch_generic_pypi_build(monkeypatch, wheel, "1.8.0", requests)
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -7612,7 +7804,7 @@ def test_generic_console_reports_pypi_package_version_range_without_wheels(
         fail_build_pypi_wheel,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui",
             "install",
@@ -7690,7 +7882,7 @@ installer:
         fake_build_external_wheel,
     )
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -7716,27 +7908,32 @@ installer:
     assert load_recent_pypi_packages(home) == ["arbiter-skill"]
 
 
+@pytest.mark.parametrize("flags", [[], ["--wheel-file"]])
 def test_generic_console_installs_local_wheel_file(
+    flags,
+    monkeypatch,
     tmp_path: Path,
     capsys,
 ) -> None:
     project = make_project(tmp_path)
     repo = make_repo(tmp_path / "repo")
     home = tmp_path / "home"
-    wheel = make_skill_wheel(
-        tmp_path / "example_agent_skill-1.2.3-py3-none-any.whl",
-        project,
-    )
+    wheel_dir = tmp_path / "dist@staging"
+    wheel_dir.mkdir()
+    wheel = make_skill_wheel(wheel_dir / "demo-1.0-py3-none-any.whl", project)
 
-    exit_code = generic_main(
+    monkeypatch.chdir(tmp_path)
+    invoke = legacy.main if flags else generic_main
+    exit_code = invoke(
         [
             "install",
-            "--wheel-file",
-            str(wheel),
+            *flags,
+            wheel.relative_to(tmp_path).as_posix(),
             "--agent",
             "codex",
             "--scope",
-            "repo",
+            "dir",
+            "--repo",
             "--target-dir",
             str(repo),
             "--home",
@@ -7772,7 +7969,7 @@ def test_generic_console_wheel_falls_back_for_escaped_blank_name(
     )
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--wheel-file",
@@ -7822,7 +8019,7 @@ def make_wheelhouse_skill_wheel(wheelhouse: Path, project: SkillProject) -> Path
 
 
 def install_wheelhouse_skill(wheel: Path, repo: Path, home: Path) -> int:
-    return generic_main(
+    return legacy.main(
         [
             "install",
             "--wheel-file",
@@ -7966,7 +8163,7 @@ def test_generic_console_does_not_remember_failed_pypi_install(
         archive.writestr("plain_package/__init__.py", "")
     patch_generic_pypi_build(monkeypatch, wheel, "1.0.0")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "install",
             "--pypi-package",
@@ -8011,7 +8208,7 @@ def install_named_skill(
     if skill_name is not None:
         argv += ["--skill-name", skill_name]
     argv += ["--agent", "claude", "--scope", "repo", "--target-dir", str(repo)]
-    return generic_main(argv)
+    return legacy.main(argv)
 
 
 def test_skill_name_mismatch_warning_ignores_undeclared_frontmatter_name(
@@ -8044,7 +8241,7 @@ def test_generic_install_warns_when_skill_name_overrides_frontmatter_name(
 
     assert exit_code == 0
     assert (
-        "agent-skill-installer: warning: installing into skill directory "
+        "asi: warning: installing into skill directory "
         "renamed-skill but SKILL.md frontmatter declares name: example-agent-skill"
         in output.err
     )
@@ -8133,7 +8330,7 @@ def test_metadata_warning_once_per_skill_across_all_agents(tmp_path: Path, capsy
         (skill / "SKILL.md").write_text(f"---\nname: {skill.name}\n---\n")
     repo = make_repo(tmp_path / "repo")
 
-    exit_code = generic_main(
+    exit_code = legacy.main(
         [
             "--no-ui", "install", "--skill-path", str(source), "--all-src-skills",
             "--agent", "all", "--scope", "repo", "--target-dir", str(repo),
@@ -8177,7 +8374,8 @@ def test_generic_install_does_not_warn_for_commented_frontmatter_name(
     output = capsys.readouterr()
 
     assert exit_code == 0
-    assert "warning:" not in output.err
+    assert output.err.count("warning:") == 1
+    assert "legacy CLI is deprecated" in output.err
 
 
 def test_wrapper_cli_install_warns_from_bundled_frontmatter(
@@ -8826,7 +9024,7 @@ def test_gemini_cli_does_not_prompt_without_hook_declarations(
     if generic:
         source = make_skill(tmp_path / "source")
         argv += ["--skill-path", str(source), "--copy"]
-        result = generic_main(argv)
+        result = legacy.main(argv)
     else:
         result = main(argv, project=project)
 
@@ -9550,7 +9748,7 @@ def test_antigravity_invalid_utf8_rule_no_ui_cli_returns_exit_one(
     invalid_rule = b"---\ntrigger: always_on\n---\n\nUser \xff\n"
     rule_path.write_bytes(invalid_rule)
     if entrypoint == "generic":
-        assert generic_main(
+        assert legacy.main(
             [
                 "--no-ui",
                 "install",
@@ -10385,7 +10583,7 @@ def test_cli_runtime_hook_consent(
         source = make_skill(tmp_path / "source")
         (source / CONFIG_FILE_NAME).write_text(config_text)
         argv += ["--skill-path", str(source), "--copy", "--all-src-skills"]
-        result = generic_main(argv)
+        result = legacy.main(argv)
     else:
         result = main(argv, project=project)
     assert result == 0
@@ -10407,9 +10605,11 @@ def test_tui_runtime_hook_consent(tmp_path, monkeypatch, agent, generic, answer)
         source = make_skill(tmp_path / "source")
         (source / CONFIG_FILE_NAME).write_text(config_text)
         args = build_generic_parser().parse_args([
-            "install", "--skill-path", str(source), "--copy", "--all-src-skills",
-            "--scope", "repo", "--target-dir", str(repo),
+            "install", str(source), "--copy", "--all-src-skills",
+            "--scope", "dir", "--repo", "--target-dir", str(repo),
         ])
+        from agent_skill_installer.__main__ import prepare_source
+        prepare_source(args)
         complete_generic_with_ui(args, prompter)
         results = run_generic_install(args)
     else:
@@ -10486,13 +10686,13 @@ installer:
     exit_code = generic_main(
         [
             "install",
-            "--skill-path",
             str(source),
             "--all-src-skills",
             "--agent",
             agent,
             "--scope",
-            "repo",
+            "dir",
+            "--repo",
             "--target-dir",
             str(repo),
         ]
@@ -10689,15 +10889,15 @@ def test_generic_replacement_requires_confirmation_and_old_name(tmp_path: Path, 
     target = tmp_path / "target"
     target.mkdir()
     base = ["--no-ui", "install", "--skill-path", str(source), "--copy", "--agent", "claude", "--scope", "dir", "--target-dir", str(target)]
-    assert generic_main(base + ["--skill-name", "old"]) == 0
+    assert legacy.main(base + ["--skill-name", "old"]) == 0
     old = target / ".claude" / "skills" / "old"
     before = (target / "CLAUDE.md").read_bytes()
-    assert generic_main(base + ["--skill-name", "new", "--replace-skill", "old"]) == 1
+    assert legacy.main(base + ["--skill-name", "new", "--replace-skill", "old"]) == 1
     assert "--confirm-replacement" in capsys.readouterr().err
     assert old.is_dir()
     assert (target / "CLAUDE.md").read_bytes() == before
-    assert generic_main(base + ["--skill-name", "new", "--confirm-replacement"]) == 1
-    assert generic_main(base + ["--skill-name", "new", "--replace-skill", "old", "--confirm-replacement"]) == 0
+    assert legacy.main(base + ["--skill-name", "new", "--confirm-replacement"]) == 1
+    assert legacy.main(base + ["--skill-name", "new", "--replace-skill", "old", "--confirm-replacement"]) == 0
     assert not old.is_symlink()
     assert "OLD-DISCOVERABILITY" not in (target / "CLAUDE.md").read_text()
     assert "NEW-DISCOVERABILITY" in (target / "CLAUDE.md").read_text()
@@ -10832,9 +11032,9 @@ def test_generic_replacement_preflights_every_agent_before_staging(tmp_path: Pat
     target = tmp_path / "target"
     target.mkdir()
     base = ["--no-ui", "install", "--skill-path", str(source), "--scope", "dir", "--target-dir", str(target)]
-    assert generic_main(base + ["--agent", "codex", "--skill-name", "old"]) == 0
+    assert legacy.main(base + ["--agent", "codex", "--skill-name", "old"]) == 0
     before = {p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()}
-    assert generic_main(base + ["--agent", "codex,claude", "--skill-name", "new", "--replace-skill", "old", "--confirm-replacement"]) == 1
+    assert legacy.main(base + ["--agent", "codex,claude", "--skill-name", "new", "--replace-skill", "old", "--confirm-replacement"]) == 1
     assert before == {p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()}
     assert not list(target.rglob("*.install-*"))
     assert not (target / ".claude").exists()
@@ -10850,8 +11050,8 @@ def test_generic_replacement_preflights_editable_source_before_staging(
         "--no-ui", "install", "--skill-path", str(source), "--scope", "dir",
         "--target-dir", str(target), "--editable",
     ]
-    assert generic_main(base + ["--agent", "codex", "--skill-name", "old"]) == 0
-    assert generic_main(
+    assert legacy.main(base + ["--agent", "codex", "--skill-name", "old"]) == 0
+    assert legacy.main(
         base
         + [
             "--agent", "codex,claude", "--skill-name", "new",
@@ -10896,12 +11096,13 @@ def test_multi_agent_staging_failure_cleans_prior_stage(
 def test_replacement_command_previews_retain_explicit_confirmation() -> None:
     from agent_skill_installer import __main__ as generic
     from agent_skill_installer import cli
-    args = generic.build_parser().parse_args([
+    args = legacy.build_parser().parse_args([
         "--no-ui", "install", "--skill-path", ".", "--skill-name", "new",
         "--replace-skill", "old", "--confirm-replacement",
         "--agent", "codex", "--scope", "global",
     ])
     parts = shlex.split(generic.build_no_ui_command(args))
+    assert parts[0] == "agent-skill-installer"
     assert parts[parts.index("--replace-skill") + 1] == "old"
     assert "--confirm-replacement" in parts
     project = SkillProject(package_name="new", import_name="new", version="1", skill_name="new", description="test")
