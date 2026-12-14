@@ -7,6 +7,7 @@ import json
 import shlex
 import sys
 import tempfile
+import urllib.parse
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
@@ -70,6 +71,7 @@ from .installer import (
     remove_created_dirs,
     resolve_repo_root,
     running_on_tty,
+    split_source_url,
     stage_install_target,
     target_spec,
     validate_install_source_selection,
@@ -77,6 +79,7 @@ from .installer import (
 from .revisions import extract_snapshot, github_commit, local_revision
 
 
+CLI_NAME = "asi"
 GENERIC_IMPORT_NAME = "agent_skill_installer"
 RECENT_STATE_DIR_NAME = ".agent-skill-installer"
 RECENT_INSTALLS_FILE_NAME = "recent-installations.json"
@@ -161,15 +164,38 @@ def generic_project() -> SkillProject:
         import_name=GENERIC_IMPORT_NAME,
         version=__version__,
         skill_name="agent-skill-installer",
-        cli_name="agent-skill-installer",
+        cli_name=CLI_NAME,
         description="Install and uninstall agent skills.",
         installer_config=InstallerConfig(),
     )
 
 
+class LegacyInstallOption(argparse.Action):
+    """Keep the old CLI as one removable adapter to the current arguments."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.legacy_cli = True
+        if self.dest == "src_skills":
+            values = [*(namespace.src_skills or []), values]
+        setattr(namespace, self.dest, values)
+
+
+def add_legacy_install_options(install, source) -> None:
+    legacy = dict(action=LegacyInstallOption, help=argparse.SUPPRESS)
+    source.add_argument("--pypi-package", **legacy)
+    source.add_argument("--wheel-file", "--wheel", type=Path, **legacy)
+    source.add_argument("--github-url", **legacy)
+    source.add_argument("--skill-path", "--local-repo", type=Path, **legacy)
+    install.add_argument("--github-ref", **legacy)
+    install.add_argument("--github-path", **legacy)
+    install.add_argument("--src-skill", dest="src_skills", **legacy)
+    install.add_argument("--skill-name", **legacy)
+
+
 def build_parser() -> argparse.ArgumentParser:
+    invoked_as = Path(sys.argv[0]).stem
     parser = argparse.ArgumentParser(
-        prog="agent-skill-installer",
+        prog=invoked_as if invoked_as == "agent-skill-installer" else CLI_NAME,
         description="Install or uninstall agent skills from generic sources.",
     )
     parser.add_argument(
@@ -229,17 +255,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     install.add_argument(
-        "--skill-name",
-        dest="skill_name",
-        help="Override the installed skill directory name.",
-    )
-    install.add_argument(
         "--dst-skill",
         dest="dst_skill",
         help="Install the single selected source skill under this name.",
     )
     install.add_argument(
-        "--src-skill",
+        "--skill",
         dest="src_skills",
         action="append",
         metavar="NAME",
@@ -259,49 +280,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     source = install.add_mutually_exclusive_group()
     source.add_argument(
-        "--pypi-package",
-        metavar="REQUIREMENT",
-        help="PyPI package requirement containing a bundled agent skill.",
+        "source",
+        nargs="?",
+        metavar="SOURCE",
+        help=("github://OWNER/REPO[/PATH]?ref=REF, pypi://PACKAGE?version=VERSION, "
+              "a GitHub URL, ./path, file:PATH, or a .whl file."),
     )
-    source.add_argument(
-        "--wheel-file",
-        "--wheel",
-        dest="wheel_file",
-        type=Path,
-        metavar="PATH",
-        help="Local wheel file containing a bundled agent skill.",
-    )
-    source.add_argument(
-        "--github-url",
-        metavar="URL",
-        help="GitHub repository or tree URL containing a skill.",
-    )
-    source.add_argument(
-        "--skill-path",
-        "--local-repo",
-        dest="skill_path",
-        type=Path,
-        metavar="PATH",
-        help="Local repository or directory containing SKILL.md or skill/SKILL.md.",
-    )
+    add_legacy_install_options(install, source)
     install.add_argument(
         "--rev",
-        help="Copy a committed Git or Sapling revision of --local-repo.",
+        help="Copy a committed Git or Sapling revision of a local repository.",
     )
     install.add_argument(
         "--build-from-source",
         action="store_true",
         help="Run declared companion builds from the selected GitHub or --rev snapshot.",
-    )
-    install.add_argument(
-        "--github-ref",
-        metavar="REF",
-        help="Git ref to archive when --github-url points at a repository root.",
-    )
-    install.add_argument(
-        "--github-path",
-        metavar="PATH",
-        help="Skill directory inside the GitHub archive.",
     )
     local_mode = install.add_mutually_exclusive_group()
     local_mode.add_argument(
@@ -310,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help=(
-            "Symlink --skill-path installs to the source directory. "
+            "Symlink local installs to the source directory. "
             "This is the local default unless --rev is given."
         ),
     )
@@ -319,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="editable",
         action="store_false",
         default=None,
-        help="Copy --skill-path installs instead of symlinking them.",
+        help="Copy local installs instead of symlinking them.",
     )
 
     uninstall = subparsers.add_parser("uninstall", help="Uninstall a skill.")
@@ -457,13 +450,23 @@ def normalize_args_scope(args: argparse.Namespace) -> None:
         args.repo_target = True
 
 
+def local_source_args(path: Path, *, wheel: bool) -> list[str]:
+    text = str(path)
+    if not path.is_absolute() and not text.startswith((".", "~/")):
+        text = f"./{text}"
+    # Preserve an explicit UI choice when the suffix would change the source.
+    if text.endswith(".whl") != wheel:
+        return ["--wheel-file" if wheel else "--skill-path", text]
+    return [text]
+
+
 def build_no_ui_command(args: argparse.Namespace) -> str | None:
     normalize_args_scope(args)
     command = getattr(args, "command", None)
     if command not in {"install", "uninstall"}:
         return None
 
-    parts: list[object] = ["agent-skill-installer", "--no-ui", command]
+    parts: list[object] = [CLI_NAME, "--no-ui", command]
     if command == "install":
         if getattr(args, "enable_codex_hooks", False):
             parts.append("--enable-codex-hooks")
@@ -480,7 +483,7 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
         if getattr(args, "build_from_source", False):
             parts.append("--build-from-source")
         if getattr(args, "skill_path", None) is not None:
-            parts.extend(["--skill-path", args.skill_path])
+            parts.extend(local_source_args(args.skill_path, wheel=False))
             if getattr(args, "rev", None) is not None:
                 parts.extend(["--rev", args.rev])
             if getattr(args, "editable", None) is True:
@@ -488,27 +491,23 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
             elif getattr(args, "editable", None) is False:
                 parts.append("--copy")
         elif getattr(args, "github_url", None):
-            parts.extend(["--github-url", args.github_url])
+            parts.append(args.github_url.strip(" \t\r\n"))
             if getattr(args, "github_ref", None):
                 parts.extend(["--github-ref", args.github_ref])
             if getattr(args, "github_path", None):
                 parts.extend(["--github-path", args.github_path])
         elif getattr(args, "pypi_package", None):
-            parts.extend(
-                [
-                    "--pypi-package",
-                    pypi_package_spec_arg(
-                        args.pypi_package,
-                        getattr(args, "pypi_version", None),
-                    ),
-                ]
-            )
+            requirement = pypi_package_requirement(args)
+            name, pin, version = requirement.partition("==")
+            if pin and "," not in requirement and not version.startswith("="):
+                requirement = f"{name}?version={urllib.parse.quote(version)}"
+            parts.append(f"pypi://{requirement}")
         elif getattr(args, "wheel_file", None) is not None:
-            parts.extend(["--wheel-file", args.wheel_file])
+            parts.extend(local_source_args(args.wheel_file, wheel=True))
         else:
             return None
         for src_skill in getattr(args, "src_skills", None) or []:
-            parts.extend(["--src-skill", src_skill])
+            parts.extend(["--skill", src_skill])
         if getattr(args, "all_src_skills", False):
             parts.append("--all-src-skills")
         for rename in getattr(args, "renames", None) or []:
@@ -520,9 +519,7 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
     skill_name = getattr(args, "skill_name", None)
     if command == "uninstall" and not skill_name:
         return None
-    if skill_name and command == "install":
-        parts.extend(["--skill-name", skill_name])
-    elif skill_name:
+    if skill_name:
         parts.extend(["--skill-name", skill_name])
     agent = getattr(args, "agent", None) or TARGET_ALL
     repo_target = bool(getattr(args, "repo_target", False))
@@ -2194,7 +2191,7 @@ def complete_with_ui(
     normalize_pypi_package_args(args)
     prompter = prompter or TextualPrompter(generic_project())
     args.runtime_hook_prompter = prompter
-    print("agent-skill-installer")
+    print(CLI_NAME)
 
     missing = object()
     history: list[Callable[[], None]] = []
@@ -2336,24 +2333,13 @@ def require_noninteractive_args(args: argparse.Namespace) -> None:
         raise UsageError("--repo can only be used with --scope dir")
 
     if args.command == "install":
-        selected_sources = [
-            name
-            for name, value in (
-                ("--pypi-package", args.pypi_package),
-                ("--wheel-file", args.wheel_file),
-                ("--github-url", args.github_url),
-                ("--skill-path", args.skill_path),
-            )
-            if value is not None
-        ]
-        if len(selected_sources) != 1:
+        if install_source_count(args) != 1:
             raise UsageError(
-                "choose exactly one install source: "
-                "--pypi-package, --wheel-file, --github-url, or --skill-path"
+                "choose exactly one install source: ./path, a wheel, github:// or pypi://"
             )
         if args.editable is not None and args.skill_path is None:
             flag = "--editable" if args.editable else "--copy"
-            raise UsageError(f"{flag} requires --skill-path")
+            raise UsageError(f"{flag} requires a local directory")
         if args.pypi_package is not None:
             normalize_pypi_package_args(args)
         elif args.pypi_version is not None:
@@ -2374,7 +2360,7 @@ def require_noninteractive_args(args: argparse.Namespace) -> None:
         if args.github_url is None and (
             args.github_ref is not None or args.github_path is not None
         ):
-            raise UsageError("--github-ref and --github-path require --github-url")
+            raise UsageError("--github-ref and --github-path require a GitHub source")
     else:
         if args.skill_name is None:
             raise UsageError("--skill-name is required when the text UI is disabled")
@@ -2399,7 +2385,7 @@ def parse_pypi_package_spec(
 ) -> tuple[str, str | None]:
     package_text = package_spec.strip()
     if not package_text:
-        raise UsageError("--pypi-package must not be empty")
+        raise UsageError("PyPI requirement must not be empty")
 
     explicit_version = version.strip() if version is not None else None
     if explicit_version is not None and not explicit_version:
@@ -2409,15 +2395,15 @@ def parse_pypi_package_spec(
         requirement = Requirement(package_text)
     except InvalidRequirement as error:
         raise UsageError(
-            "--pypi-package must be a package name or requirement specifier"
+            "PyPI requirement must be a package name or requirement specifier"
         ) from error
 
     if requirement.url is not None:
-        raise UsageError("--pypi-package does not support direct URL requirements")
+        raise UsageError("PyPI source does not support direct URL requirements")
     if requirement.marker is not None:
-        raise UsageError("--pypi-package does not support environment markers")
+        raise UsageError("PyPI source does not support environment markers")
     if requirement.extras:
-        raise UsageError("--pypi-package does not support extras")
+        raise UsageError("PyPI source does not support extras")
 
     package_specifier = str(requirement.specifier) or None
     if package_specifier is not None and explicit_version is not None:
@@ -2545,7 +2531,7 @@ def project_from_skill_text(
         import_name=GENERIC_IMPORT_NAME,
         version=metadata.get("version") or version,
         skill_name=resolved_name,
-        cli_name="agent-skill-installer",
+        cli_name=CLI_NAME,
         description=description_from_skill_text(skill_text, resolved_name),
         installer_config=installer_config or InstallerConfig(),
         bundled_skill_source=source_dir,
@@ -2973,7 +2959,7 @@ def read_pypi_projects(
                 import_name=import_name,
                 version=metadata.get("version") or wheel_version,
                 skill_name=target_name,
-                cli_name="agent-skill-installer",
+                cli_name=CLI_NAME,
                 description=description_from_skill_text(skill_text, target_name),
                 installer_config=config or InstallerConfig(),
                 bundled_skill_path=bundled_skill_path,
@@ -3028,7 +3014,7 @@ def multiple_source_selection_error(projects: Sequence[SkillProject]) -> UsageEr
     ]
     lines.extend(f"  {name}" for name in names)
     if names:
-        lines.append(f"Use --src-skill {names[0]} to select one skill.")
+        lines.append(f"Use --skill {names[0]} to select one skill.")
     lines.append("Use --all-src-skills to install every discovered source skill.")
     return UsageError("\n".join(lines))
 
@@ -3095,9 +3081,9 @@ def select_source_projects(
         if getattr(args, "all_src_skills", False) or len(requested) != 1:
             example = source_skill_name(projects[0])
             raise UsageError(
-                "--dst-skill requires exactly one --src-skill so the rename "
+                "--dst-skill requires exactly one --skill so the rename "
                 "stays stable if the source later adds skills.\n"
-                f"Use --src-skill {example} --dst-skill {dst_skill}, or "
+                f"Use --skill {example} --dst-skill {dst_skill}, or "
                 f"--rename {example}:{dst_skill}."
             )
 
@@ -3252,7 +3238,7 @@ def emit_install_plan_warnings(
         for message in install_warnings(project):
             if message not in messages:
                 messages.append(message)
-    emit_warnings(messages, prefix="agent-skill-installer")
+    emit_warnings(messages, prefix=CLI_NAME)
 
 
 def transaction_created_dirs(
@@ -3367,7 +3353,7 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
     if args.github_url is None and (
         args.github_ref is not None or args.github_path is not None
     ):
-        raise InstallerError("--github-ref and --github-path require --github-url")
+        raise InstallerError("--github-ref and --github-path require a GitHub source")
     if args.pypi_package is None and args.pypi_version is not None:
         raise InstallerError("PyPI version requires --pypi-package")
 
@@ -3478,7 +3464,7 @@ def run_uninstall(args: argparse.Namespace) -> list[InstallResult]:
         import_name=GENERIC_IMPORT_NAME,
         version="0",
         skill_name=skill_name,
-        cli_name="agent-skill-installer",
+        cli_name=CLI_NAME,
         description=f"Use the {skill_name} agent skill.",
         installer_config=InstallerConfig(),
     )
@@ -3504,6 +3490,40 @@ def run(args: argparse.Namespace) -> list[InstallResult]:
     raise InstallerError(f"unknown command: {args.command}")
 
 
+def prepare_source(args: argparse.Namespace) -> None:
+    source = getattr(args, "source", None)
+    if source is None:
+        return
+    if not source.strip():
+        raise UsageError("SOURCE must not be empty")
+
+    if source.startswith(("github://", "git@github.com:")) or source.lower().startswith(
+        ("https://", "http://")
+    ):
+        args.github_url = source
+    elif source.startswith("pypi://"):
+        package, version = split_source_url(source, "version")
+        if version is not None:
+            parse_pypi_package_spec(package, version)
+        args.pypi_package = package if version in (None, "latest") else f"{package}=={version}"
+    else:
+        explicit_file = source.startswith("file:")
+        if explicit_file:
+            source = source.removeprefix("file:").removeprefix("//")
+            if not source.strip():
+                raise UsageError("file: requires a local path")
+        path = Path(source)
+        if source.endswith(".whl"):
+            args.wheel_file = path
+        elif explicit_file or path.is_absolute() or source.startswith((".", "~/", "~\\")):
+            args.skill_path = path
+        else:
+            raise UsageError(
+                f"Skill lookup by name is not yet supported. Use ./{source} for a local "
+                "path, github://OWNER/REPO for GitHub, or pypi://PACKAGE for PyPI."
+            )
+
+
 def prepare_revision(args: argparse.Namespace) -> None:
     if args.rev is not None:
         if args.skill_path is None or not args.rev.strip():
@@ -3517,18 +3537,34 @@ def prepare_revision(args: argparse.Namespace) -> None:
             build=args.build_from_source,
         )
     elif args.build_from_source and args.github_url is None:
-        raise UsageError("--build-from-source requires --github-url or --rev")
+        raise UsageError("--build-from-source requires a GitHub source or --rev")
     if args.github_url is not None and args.editable is not None:
         flag = "--editable" if args.editable else "--copy"
-        raise UsageError(f"{flag} requires --skill-path")
+        raise UsageError(f"{flag} requires a local directory")
+
+
+def warn_legacy_cli() -> None:
+    print(
+        "asi: warning: the legacy CLI is deprecated. The old command and options "
+        "will be removed together after several major releases. See asi install --help.",
+        file=sys.stderr,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    legacy_command = parser.prog == "agent-skill-installer"
+    if legacy_command:
+        warn_legacy_cli()  # argparse exits directly for --help and --version.
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     try:
+        if not legacy_command and (
+            getattr(args, "legacy_cli", False) or getattr(args, "scope", None) == "repo"
+        ):
+            warn_legacy_cli()
         ensure_arg_defaults(args)
+        prepare_source(args)
         if args.github_ref is not None and not args.github_ref.strip():
             raise UsageError("--github-ref must not be empty")
         prepare_revision(args)
@@ -3542,10 +3578,10 @@ def main(argv: list[str] | None = None) -> int:
         print("\nCancelled.", file=sys.stderr)
         return 130
     except (UsageError, CliUsageError) as error:
-        print(f"agent-skill-installer: error: {error}", file=sys.stderr)
+        print(f"{parser.prog}: error: {error}", file=sys.stderr)
         return 2
     except (InstallerError, InstallerConfigError) as error:
-        print(f"agent-skill-installer: error: {error}", file=sys.stderr)
+        print(f"{parser.prog}: error: {error}", file=sys.stderr)
         return 1
     finally:
         if hasattr(args, "_revision_temp"):

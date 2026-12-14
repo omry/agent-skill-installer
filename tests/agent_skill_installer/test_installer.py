@@ -1928,6 +1928,29 @@ def test_parse_github_url_supports_overrides_and_blob_path() -> None:
     assert source.path.as_posix() == "packages/demo/skill"
 
 
+def test_github_source_url_matches_explicit_url_and_path() -> None:
+    assert parse_github_url("github://example/demo?ref=release%2Bv1").ref == "release+v1"
+    assert parse_github_url("github://example/demo") == parse_github_url("https://github.com/example/demo")
+    assert parse_github_url("github://example/demo/skills/a?ref=release/v1") == parse_github_url(
+        "https://github.com/example/demo", ref="release/v1", path="skills/a"
+    )
+
+
+@pytest.mark.parametrize("source", [
+    "github://owner", "github://owner/..", "github://owner/demo?ref=",
+    "github://owner/demo?ref=a&ref=b", "github://owner/demo?version=1",
+    "github://owner/demo@v1", "github://owner/demo/../outside", "github://owner/demo#ref",
+])
+def test_invalid_github_source_url(source: str) -> None:
+    with pytest.raises(InstallerError):
+        parse_github_url(source)
+
+
+def test_github_url_rejects_two_refs() -> None:
+    with pytest.raises(InstallerError, match="--github-ref"):
+        parse_github_url("github://owner/repo?ref=v1", ref="v2")
+
+
 def test_copy_pypi_wheel_skill_extracts_only_bundled_skill(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     wheel = make_skill_wheel(
@@ -3648,7 +3671,7 @@ installer:
 def test_installing_skills_docs_show_global_verbose_before_subcommand() -> None:
     docs = (Path(__file__).parents[2] / "docs" / "installing-skills.md").read_text()
 
-    assert "agent-skill-installer --no-ui --verbose install" in docs
+    assert "asi --no-ui --verbose install" in docs
 
 
 def test_codex_runtime_hook_docs_cover_skill_command_and_plugin_boundaries() -> None:
@@ -4060,7 +4083,7 @@ def test_textual_command_radio_arrow_navigation() -> None:
         if command == "uninstall":
             return None
         return (
-            f"agent-skill-installer --no-ui {command} "
+            f"asi --no-ui {command} "
             "--agent all --scope global"
         )
 
@@ -4167,7 +4190,7 @@ def test_textual_prompt_panels_fill_available_screen_width() -> None:
             {"name": "Uninstall", "value": "uninstall"},
         ],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui {value} --agent all --scope global"
+            f"asi --no-ui {value} --agent all --scope global"
         ),
         summary_builder=lambda value: f"{value} summary",
     )
@@ -4222,7 +4245,7 @@ def test_textual_command_preview_keeps_flow_background_without_command() -> None
         "",
         [],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui install --github-url {value}"
+            f"asi --no-ui install --github-url {value}"
             if str(value).strip()
             else None
         ),
@@ -4317,7 +4340,7 @@ def test_textual_checkbox_can_require_space_before_accepting_empty_selection() -
             {"name": "alpha", "value": "alpha", "kind": "skill"},
         ],
         command_preview_builder=lambda selected: (
-            "agent-skill-installer --no-ui install --all-src-skills"
+            "asi --no-ui install --all-src-skills"
             if list(selected)
             else None
         ),
@@ -4428,7 +4451,7 @@ def test_textual_version_validator_blocks_invalid_value() -> None:
         "",
         [],
         command_preview_builder=lambda value: (
-            f"agent-skill-installer --no-ui install --pypi-package {value}"
+            f"asi --no-ui install --pypi-package {value}"
             if str(value).strip()
             else None
         ),
@@ -5197,6 +5220,7 @@ def test_package_metadata_exposes_generic_console_app() -> None:
     assert 'name = "agent-skill-installer"' in pyproject
     assert f'version = "{__version__}"' in pyproject
     assert "[project.scripts]" in pyproject
+    assert 'asi = "agent_skill_installer.__main__:main"' in pyproject
     assert 'agent-skill-installer = "agent_skill_installer.__main__:main"' in pyproject
 
 
@@ -5224,6 +5248,12 @@ def test_python_module_entry_point_shows_generic_help() -> None:
     )
 
     assert install_help.returncode == 0
+    assert "usage: asi install" in install_help.stdout
+    assert "github://OWNER/REPO" in install_help.stdout
+    assert "pypi://PACKAGE" in install_help.stdout
+    assert "--skill NAME" in install_help.stdout
+    assert "--src-skill" not in install_help.stdout
+    assert "--github-url" not in install_help.stdout
     assert "--target-dir PATH" in install_help.stdout
     assert "--target-dir REPO" not in install_help.stdout
     assert "--target-type" not in install_help.stdout
@@ -5329,8 +5359,8 @@ def test_generic_complete_with_ui_preview_uses_detected_local_source(
 
     assert prompter.choices[1][0]["value"] == "local"
     assert prompter.previews[0] == (
-        "agent-skill-installer --no-ui install "
-        "--skill-path skill --agent all --scope global"
+        "asi --no-ui install "
+        "./skill --agent all --scope global"
     )
     assert prompter.summaries[0] == "Installing a skill"
 
@@ -5379,16 +5409,16 @@ def test_generic_complete_with_ui_selects_local_install_source(
     ]
     assert prompter.previews[0] is None
     assert prompter.previews[1] == (
-        "agent-skill-installer --no-ui install "
-        "--skill-path skill --agent all --scope global"
+        "asi --no-ui install "
+        "./skill --agent all --scope global"
     )
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --agent all --scope global"
     )
     assert prompter.previews[3] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --editable "
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --editable "
         "--agent all --scope global"
     )
     checkout_name = Path.cwd().name
@@ -5458,8 +5488,8 @@ def test_generic_complete_with_ui_selects_local_copy_install_source(
 
     assert args.editable is False
     assert prompter.previews[3] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --copy --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --copy --agent all --scope global"
     )
     assert prompter.summaries[3] == (
         f"Installing a copy of skill-source from {source}"
@@ -5519,8 +5549,8 @@ def test_generic_complete_with_ui_selects_specific_directory(
     ]
     assert prompter.previews[5] is None
     assert prompter.previews[6] == (
-        "agent-skill-installer --no-ui install "
-        f"--skill-path {shlex.quote(str(source))} --editable --agent codex "
+        "asi --no-ui install "
+        f"{shlex.quote(str(source))} --editable --agent codex "
         f"--scope dir --target-dir {shlex.quote(str(repo))}"
     )
     assert prompter.summaries[6] == f"Directory: {repo} (repository: {repo})"
@@ -5783,8 +5813,8 @@ def test_generic_complete_with_ui_selects_wheel_file(
     ]
     assert prompter.previews[1] is None
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        f"--wheel-file {shlex.quote(str(wheel))} --agent all --scope global"
+        "asi --no-ui install "
+        f"{shlex.quote(str(wheel))} --agent all --scope global"
     )
     assert prompter.summaries[1] == "Installing from a local wheel file"
     assert prompter.summaries[2] == f"Installing from local wheel file {wheel}"
@@ -5938,7 +5968,7 @@ def test_generic_complete_with_ui_uses_entered_pypi_package(
     assert args.pypi_version is None
     assert requests == ["agent-workflow-dsl"]
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install --pypi-package agent-workflow-dsl "
+        "asi --no-ui install pypi://agent-workflow-dsl "
         "--agent all --scope global"
     )
 
@@ -6007,8 +6037,8 @@ def test_generic_complete_with_ui_selects_github_url_from_dropdown(
     assert prompter.previews[0] is None
     assert prompter.previews[1] is None
     assert prompter.previews[2] == (
-        "agent-skill-installer --no-ui install "
-        "--github-url https://github.com/example/recent-skill "
+        "asi --no-ui install "
+        "https://github.com/example/recent-skill "
         "--agent all --scope global"
     )
     assert prompter.summaries[2] == (
@@ -6175,7 +6205,7 @@ def test_generic_complete_with_ui_selects_installed_uninstall_target(
     assert prompter.previews[0] is None
     assert prompter.summaries[0] == "Uninstalling a skill"
     assert prompter.previews[1] == (
-        "agent-skill-installer --no-ui uninstall "
+        "asi --no-ui uninstall "
         f"--skill-name {project.skill_name} --agent all --scope global"
     )
     assert prompter.summaries[1] == f"Uninstalling {project.skill_name}"
@@ -6208,7 +6238,7 @@ def test_generic_complete_with_ui_selects_installed_uninstall_target(
         "Gemini CLI (experimental) User global - version 1.2.3",
     ]
     assert prompter.previews[-1] == (
-        "agent-skill-installer --no-ui uninstall "
+        "asi --no-ui uninstall "
         f"--skill-name {project.skill_name} --agent all --scope global"
     )
     results = run_generic_uninstall(args)
@@ -6434,6 +6464,128 @@ def test_generic_console_can_copy_local_skill(
     assert (skill_dir / "SKILL.md").read_text() == "example skill\n"
 
 
+def test_positional_source_is_exclusive_with_explicit_flags() -> None:
+    with pytest.raises(SystemExit) as error:
+        build_generic_parser().parse_args(["install", "./local", "--github-url", "example/demo"])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("source", [
+    "./awd", "file:awd", "file:./awd", "file://awd",
+])
+def test_local_source_forms(source, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    skill = make_skill(tmp_path / "awd")
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) == 0
+    assert (tmp_path / ".codex/skills/awd").resolve() == skill
+    assert "deprecated" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("prefix", ["", "file:", "file://"])
+def test_absolute_local_sources(prefix, tmp_path) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", prefix + str(tmp_path)])
+    generic.prepare_source(args)
+    assert args.skill_path == tmp_path
+
+
+@pytest.mark.parametrize("source", ["awd", "owner/repo", "owner/repo@v1"])
+def test_reserved_names_never_select_a_checkout(source, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / source).mkdir(parents=True)
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) == 2
+    assert f"./{source}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["asi", "agent-skill-installer"])
+def test_single_legacy_warning_for_old_install(command, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(sys, "argv", [command])
+    source = make_skill_collection(tmp_path / "skills")
+    assert generic_main([
+        "--no-ui", "install", "--local-repo", str(source), "--src-skill", "skill-one",
+        "--skill", "skill-two", "--scope", "dir", "--target-dir", str(tmp_path), "--agent", "codex",
+    ]) == 0
+    assert capsys.readouterr().err.count("deprecated") == 1
+    for name in ("skill-one", "skill-two"):
+        assert (tmp_path / ".codex/skills" / name).resolve() == source / name
+
+
+@pytest.mark.parametrize("source", ["file:", "pypi://", "pypi://a?ref=v1",
+                                    "pypi://a?version=", "pypi://a?version=1&version=2"])
+def test_invalid_source_rejected_before_install(source, capsys) -> None:
+    assert generic_main(["--no-ui", "install", source, "--agent", "codex", "--scope", "dir"]) != 0
+    assert "deprecated" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag, path", [("--skill-path", "demo.whl"), ("--wheel-file", "demo.zip")])
+def test_preview_preserves_explicit_source_type(flag, path) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    parser = build_generic_parser()
+    args = parser.parse_args(["install", flag, path])
+    replay = parser.parse_args(shlex.split(generic.build_no_ui_command(args))[1:])
+    generic.prepare_source(replay)
+    assert (replay.skill_path, replay.wheel_file) == (args.skill_path, args.wheel_file)
+
+
+@pytest.mark.parametrize("flag", ["--help", "--version"])
+def test_legacy_command_warns_even_on_early_exit(flag, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(sys, "argv", ["agent-skill-installer"])
+    with pytest.raises(SystemExit) as exc:
+        generic_main([flag])
+    assert exc.value.code == 0
+    assert capsys.readouterr().err.count("deprecated") == 1
+
+
+@pytest.mark.parametrize("source", ["./--force", "./-demo", "./-demo/subdir"])
+def test_no_ui_preview_preserves_dash_leading_local_source(source: str) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", source])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    replay = build_generic_parser().parse_args(preview[1:])
+    generic.prepare_source(replay)
+
+    assert replay.skill_path == Path(source)
+    assert replay.force is False
+
+
+def test_no_ui_preview_preserves_dash_leading_wheel_source() -> None:
+    from agent_skill_installer import __main__ as generic
+
+    args = build_generic_parser().parse_args(["install", "./-dist/demo.whl"])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    replay = build_generic_parser().parse_args(preview[1:])
+    generic.prepare_source(replay)
+
+    assert replay.wheel_file == Path("-dist/demo.whl")
+
+
+def test_local_source_and_preview_preserve_selection(tmp_path: Path, monkeypatch) -> None:
+    from agent_skill_installer import __main__ as generic
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "example").mkdir()
+    source = make_skill_collection(tmp_path / "example/demo")
+    args = build_generic_parser().parse_args([
+        "install", "./example/demo", "--skill", "skill-two",
+        "--agent", "codex", "--scope", "dir",
+    ])
+    generic.prepare_source(args)
+    preview = shlex.split(generic.build_no_ui_command(args))
+    assert preview[0] == "asi"
+    assert "--skill" in preview
+    assert generic_main(preview[1:]) == 0
+    skills = tmp_path / ".codex/skills"
+    assert (skills / "skill-two").resolve() == source / "skill-two"
+    assert not (skills / "skill-one").exists()
+    assert generic_main(["--no-ui", "install", "example/demo", "--editable",
+                         "--agent", "codex", "--scope", "dir"]) == 2
+
+
 def test_generic_console_requires_explicit_selection_for_multi_skill_source(
     tmp_path: Path,
     capsys,
@@ -6459,7 +6611,7 @@ def test_generic_console_requires_explicit_selection_for_multi_skill_source(
 
     assert exit_code == 2
     assert "multiple source skills are available" in output.err
-    assert "--src-skill skill-one" in output.err
+    assert "--skill skill-one" in output.err
     assert "--all-src-skills" in output.err
     assert not (repo / ".codex").exists()
 
@@ -6930,7 +7082,7 @@ def test_generic_console_rejects_dst_skill_without_explicit_source(
     output = capsys.readouterr()
 
     assert exit_code == 2
-    assert "--dst-skill requires exactly one --src-skill" in output.err
+    assert "--dst-skill requires exactly one --skill" in output.err
     assert "--rename skill-one:renamed-skill" in output.err
 
 
@@ -7145,7 +7297,7 @@ def test_generic_console_rejects_copy_without_local_skill_path(capsys) -> None:
     output = capsys.readouterr()
 
     assert exit_code == 2
-    assert "--copy requires --skill-path" in output.err
+    assert "--copy requires a local directory" in output.err
 
 
 def test_generic_console_installs_local_repo_with_skill_subdir(
@@ -7263,7 +7415,14 @@ installer:
     )
 
 
+@pytest.mark.parametrize("selector", [
+    ["--github-url", "https://github.com/example/demo", "--github-ref", "v2"],
+    ["github://example/demo?ref=v2"],
+    ["https://github.com/example/demo", "--github-ref", "v2"],
+    ["HTTPS://github.com/example/demo.whl", "--github-ref", "v2"],
+])
 def test_generic_console_installs_github_skill(
+    selector,
     tmp_path: Path,
     monkeypatch,
     capsys,
@@ -7279,10 +7438,7 @@ def test_generic_console_installs_github_skill(
     exit_code = generic_main(
         [
             "install",
-            "--github-url",
-            "https://github.com/example/demo",
-            "--github-ref",
-            "v2",
+            *selector,
             "--skill-name",
             "demo-skill",
             "--agent",
@@ -7313,8 +7469,13 @@ def test_generic_console_installs_github_skill(
             description="",
         ),
         skill_dir,
-    )["source_url"] == "https://github.com/example/demo"
-    assert load_recent_github_urls(home) == ["https://github.com/example/demo"]
+    )["source_url"] == (
+        "HTTPS://github.com/example/demo.whl"
+        if selector[0].startswith("HTTPS:")
+        else "https://github.com/example/demo"
+    )
+    source = selector[1] if selector[0] == "--github-url" else selector[0]
+    assert load_recent_github_urls(home) == [source]
 
 
 def test_generic_console_github_install_uses_embedded_payload_selection(
@@ -7421,8 +7582,7 @@ def test_generic_console_installs_pypi_skill(
     exit_code = generic_main(
         [
             "install",
-            "--pypi-package",
-            "example-agent-skill==2.0.0",
+            "pypi://example-agent-skill?version=2.0.0",
             "--agent",
             "codex",
             "--scope",
@@ -7716,23 +7876,26 @@ installer:
     assert load_recent_pypi_packages(home) == ["arbiter-skill"]
 
 
+@pytest.mark.parametrize("flags", [[], ["--wheel-file"]])
 def test_generic_console_installs_local_wheel_file(
+    flags,
+    monkeypatch,
     tmp_path: Path,
     capsys,
 ) -> None:
     project = make_project(tmp_path)
     repo = make_repo(tmp_path / "repo")
     home = tmp_path / "home"
-    wheel = make_skill_wheel(
-        tmp_path / "example_agent_skill-1.2.3-py3-none-any.whl",
-        project,
-    )
+    wheel_dir = tmp_path / "dist@staging"
+    wheel_dir.mkdir()
+    wheel = make_skill_wheel(wheel_dir / "demo-1.0-py3-none-any.whl", project)
 
+    monkeypatch.chdir(tmp_path)
     exit_code = generic_main(
         [
             "install",
-            "--wheel-file",
-            str(wheel),
+            *flags,
+            wheel.relative_to(tmp_path).as_posix(),
             "--agent",
             "codex",
             "--scope",
@@ -8044,7 +8207,7 @@ def test_generic_install_warns_when_skill_name_overrides_frontmatter_name(
 
     assert exit_code == 0
     assert (
-        "agent-skill-installer: warning: installing into skill directory "
+        "asi: warning: installing into skill directory "
         "renamed-skill but SKILL.md frontmatter declares name: example-agent-skill"
         in output.err
     )
@@ -8177,7 +8340,8 @@ def test_generic_install_does_not_warn_for_commented_frontmatter_name(
     output = capsys.readouterr()
 
     assert exit_code == 0
-    assert "warning:" not in output.err
+    assert output.err.count("warning:") == 1
+    assert "legacy CLI is deprecated" in output.err
 
 
 def test_wrapper_cli_install_warns_from_bundled_frontmatter(

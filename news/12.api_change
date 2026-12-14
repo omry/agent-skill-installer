@@ -1,0 +1,1 @@
+Use `asi install` with `github://`, `pypi://`, an explicit local path, or a wheel. Select skills with `--skill`. The old command and legacy options still work and emit one deprecation warning per invocation.
