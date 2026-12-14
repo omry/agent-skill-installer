@@ -8,6 +8,7 @@ from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from omegaconf import MISSING, OmegaConf
 from omegaconf.errors import OmegaConfBaseException
+from yaml import YAMLError
 
 from .agent_configs import (
     AgentConfigs,
@@ -239,7 +240,7 @@ def load_installer_config(
     source = Path(path)
     try:
         loaded = OmegaConf.load(source)
-    except OmegaConfBaseException as error:
+    except (OmegaConfBaseException, YAMLError) as error:
         raise InstallerConfigError(_format_config_error(source, error)) from error
     except OSError as error:
         raise InstallerConfigError(f"failed to read {_display_path(source)}: {error}") from error
@@ -258,7 +259,7 @@ def load_installer_config_text(
 ) -> InstallerConfig:
     try:
         loaded = OmegaConf.create(text)
-    except OmegaConfBaseException as error:
+    except (OmegaConfBaseException, YAMLError) as error:
         raise InstallerConfigError(_format_config_error(source, error)) from error
     config = _build_config(
         loaded,

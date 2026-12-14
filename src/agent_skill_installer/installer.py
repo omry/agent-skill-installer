@@ -49,6 +49,7 @@ from yaml import YAMLError
 from .config import (
     CONFIG_FILE_NAME,
     AgentInstructions,
+    ExternalWheelCopy,
     InstallerConfig,
     PayloadFiles,
     load_installer_config_text,
@@ -1698,8 +1699,14 @@ def wheel_distribution_version(wheel_path: Path) -> tuple[str, str]:
     return str(distribution), str(version)
 
 
-def require_distribution_requirement(package: str, find_links: Path | None) -> None:
+def require_distribution_requirement(
+    package: str,
+    find_links: Path | None,
+    *,
+    display: str | None = None,
+) -> None:
     location = str(find_links) if find_links is not None else "the package index"
+    shown_package = package if display is None else display
     direct_url = None
     try:
         requirement = Requirement(package)
@@ -1709,7 +1716,7 @@ def require_distribution_requirement(package: str, find_links: Path | None) -> N
         else:
             raise InstallerError(
                 "external wheel package must be a name and version requirement "
-                f"to resolve from {location}: {package}"
+                f"to resolve from {location}: {shown_package}"
             ) from error
     else:
         direct_url = requirement.url
@@ -1717,13 +1724,13 @@ def require_distribution_requirement(package: str, find_links: Path | None) -> N
         if find_links is not None:
             raise InstallerError(
                 "external wheel package must not use a direct reference "
-                f"to resolve from {location}: {package}"
+                f"to resolve from {location}: {shown_package}"
             )
         try:
             url = urllib.parse.urlsplit(direct_url)
         except ValueError as error:
             raise InstallerError(
-                f"external wheel package has an invalid direct reference URL: {package}"
+                f"external wheel package has an invalid direct reference URL: {shown_package}"
             ) from error
         if (
             url.scheme in {"https", "http"}
@@ -1733,12 +1740,12 @@ def require_distribution_requirement(package: str, find_links: Path | None) -> N
             return
         raise InstallerError(
             "external wheel package must not use a direct reference "
-            f"to resolve from {location}: {package}"
+            f"to resolve from {location}: {shown_package}"
         )
     if is_distribution_archive_filename(package):
         raise InstallerError(
             "external wheel package must be a distribution name, not a filename, "
-            f"to resolve from {location}: {package}"
+            f"to resolve from {location}: {shown_package}"
         )
 
 
@@ -2033,7 +2040,7 @@ def safe_external_wheel_skill_path(project: SkillProject, value: str) -> Path:
     if not text:
         raise InstallerError("external wheel skill path must not be empty")
     posix_path = PurePosixPath(text)
-    if posix_path.is_absolute() or any(
+    if not posix_path.parts or posix_path.is_absolute() or any(
         part in {"", ".", ".."} for part in posix_path.parts
     ):
         raise InstallerError(f"unsafe external wheel skill path: {value}")
@@ -2041,6 +2048,31 @@ def safe_external_wheel_skill_path(project: SkillProject, value: str) -> Path:
     if is_installer_metadata_path(path) or path == project.manifest_relative_path:
         raise InstallerError(f"external wheel skill path is reserved: {value}")
     return path
+
+
+def external_copy_paths(
+    project: SkillProject,
+    rule: ExternalWheelCopy,
+    reserved_paths: set[str],
+    copied_paths: set[str],
+) -> tuple[PurePosixPath, Path]:
+    source = safe_external_wheel_path(rule.wheel_path)
+    target = safe_external_wheel_skill_path(project, rule.skill_path)
+    key = target.as_posix()
+    if key in copied_paths or (key in reserved_paths and not rule.replace):
+        raise InstallerError(
+            f"external wheel copy would overwrite installed skill file: {key}"
+        )
+    if any(
+        key.startswith(path + "/") or path.startswith(key + "/")
+        for path in reserved_paths
+    ):
+        raise InstallerError(
+            f"external wheel copy would overlap installed skill file: {key}"
+        )
+    copied_paths.add(key)
+    reserved_paths.add(key)
+    return source, target
 
 
 def copy_external_wheel_files(
@@ -2056,21 +2088,9 @@ def copy_external_wheel_files(
         with zipfile.ZipFile(wheel_path) as archive:
             names = {PurePosixPath(info.filename): info for info in archive.infolist()}
             for rule in copies:
-                source = safe_external_wheel_path(rule.wheel_path)
-                target_relative = safe_external_wheel_skill_path(project, rule.skill_path)
-                target_key = target_relative.as_posix()
-                if target_key in copied_paths:
-                    raise InstallerError(
-                        "external wheel copy would overwrite installed skill file: "
-                        f"{target_key}"
-                    )
-                if target_key in reserved_paths and not rule.replace:
-                    raise InstallerError(
-                        "external wheel copy would overwrite installed skill file: "
-                        f"{target_key}"
-                    )
-                copied_paths.add(target_key)
-                reserved_paths.add(target_key)
+                source, target_relative = external_copy_paths(
+                    project, rule, reserved_paths, copied_paths
+                )
                 info = names.get(source)
                 if info is None or info.is_dir():
                     raise InstallerError(
@@ -2296,6 +2316,19 @@ def copy_github_archive_skill(
     return copied
 
 
+def wheel_metadata_entry(archive: zipfile.ZipFile) -> zipfile.ZipInfo | None:
+    for info in archive.infolist():
+        if info.is_dir():
+            continue
+        path = PurePosixPath(info.filename)
+        if len(path.parts) != 2:
+            continue
+        if not path.parts[0].endswith(".dist-info") or path.name != "METADATA":
+            continue
+        return info
+    return None
+
+
 def wheel_skill_relative_path(
     project: SkillProject,
     filename: str,
@@ -2466,24 +2499,33 @@ def is_empty_hook_content(
     return False
 
 
-def install_hook(spec: TargetSpec) -> None:
+def updated_hook_content(spec: TargetSpec) -> str:
     if spec.hook_path.exists():
-        existing = (
-            spec.hook_path.read_bytes().decode("utf-8")
-            if spec.agent == "antigravity"
-            else spec.hook_path.read_text(encoding="utf-8")
-        )
+        try:
+            existing = (
+                spec.hook_path.read_bytes().decode("utf-8")
+                if spec.agent == "antigravity"
+                else spec.hook_path.read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeDecodeError) as error:
+            raise InstallerError(
+                f"failed to read discoverability file {spec.hook_path}: {error}"
+            ) from error
     else:
         existing = ""
     if not existing.strip() and spec.hook_frontmatter:
         existing = spec.hook_frontmatter.rstrip() + "\n"
-    spec.hook_path.parent.mkdir(parents=True, exist_ok=True)
-    updated = replace_marked_block(
+    return replace_marked_block(
         existing,
         spec.hook_block,
         start_marker=spec.marker_start,
         end_marker=spec.marker_end,
     )
+
+
+def install_hook(spec: TargetSpec) -> None:
+    updated = updated_hook_content(spec)
+    spec.hook_path.parent.mkdir(parents=True, exist_ok=True)
     if spec.agent == "antigravity":
         spec.hook_path.write_bytes(updated.encode("utf-8"))
     else:
@@ -2696,12 +2738,55 @@ def _gemini_native_command_line(
     return " ".join(quote_argument(argument) for argument in arguments)
 
 
+def validate_skill_executable(
+    staged_skill_dir: Path, relative_executable: Path, location: str, *, editable: bool
+) -> None:
+    staged_root = staged_skill_dir.resolve(strict=True)
+    staged_executable = staged_root / relative_executable
+    try:
+        resolved_executable = staged_executable.resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise InstallerError(
+            f"{location}.executable does not exist in the installed skill: "
+            f"{relative_executable.as_posix()}"
+        ) from error
+    except (OSError, RuntimeError, ValueError) as error:
+        raise InstallerError(
+            f"{location}.executable could not be safely resolved in the "
+            f"installed skill: {relative_executable.as_posix()}"
+        ) from error
+    try:
+        resolved_executable.relative_to(staged_root)
+    except ValueError as error:
+        raise InstallerError(
+            f"{location}.executable escapes the installed skill through a symlink: "
+            f"{relative_executable.as_posix()}"
+        ) from error
+    if not resolved_executable.is_file():
+        raise InstallerError(
+            f"{location}.executable must resolve to a regular file: "
+            f"{relative_executable.as_posix()}"
+        )
+    if os.name != "nt" and not os.access(resolved_executable, os.X_OK):
+        if editable:
+            raise InstallerError(
+                f"{location}.executable must already be executable for an "
+                f"editable install on POSIX: {relative_executable.as_posix()}"
+            )
+        resolved_executable.chmod(resolved_executable.stat().st_mode | 0o111)
+        if not os.access(resolved_executable, os.X_OK):
+            raise InstallerError(
+                f"{location}.executable could not be made executable on POSIX: "
+                f"{relative_executable.as_posix()}"
+            )
+
+
 def _native_skill_command(
     raw_handler: dict[str, object],
     *,
     agent: str,
     location: str,
-    staged_skill_dir: Path,
+    validate_executable: Callable[[Path, str], None],
     installed_skill_dir: Path,
 ) -> dict[str, object]:
     hook_type = raw_handler.get("type")
@@ -2733,44 +2818,7 @@ def _native_skill_command(
                 "type: skill-command"
             )
 
-    staged_root = staged_skill_dir.resolve(strict=True)
-    staged_executable = staged_root / relative_executable
-    try:
-        resolved_executable = staged_executable.resolve(strict=True)
-    except (FileNotFoundError, NotADirectoryError) as error:
-        raise InstallerError(
-            f"{location}.executable does not exist in the installed skill: "
-            f"{relative_executable.as_posix()}"
-        ) from error
-    except (OSError, RuntimeError, ValueError) as error:
-        raise InstallerError(
-            f"{location}.executable could not be safely resolved in the "
-            f"installed skill: {relative_executable.as_posix()}"
-        ) from error
-    try:
-        resolved_executable.relative_to(staged_root)
-    except ValueError as error:
-        raise InstallerError(
-            f"{location}.executable escapes the installed skill through a symlink: "
-            f"{relative_executable.as_posix()}"
-        ) from error
-    if not resolved_executable.is_file():
-        raise InstallerError(
-            f"{location}.executable must resolve to a regular file: "
-            f"{relative_executable.as_posix()}"
-        )
-    if os.name != "nt" and not os.access(resolved_executable, os.X_OK):
-        if staged_skill_dir.is_symlink():
-            raise InstallerError(
-                f"{location}.executable must already be executable for an "
-                f"editable install on POSIX: {relative_executable.as_posix()}"
-            )
-        resolved_executable.chmod(resolved_executable.stat().st_mode | 0o111)
-        if not os.access(resolved_executable, os.X_OK):
-            raise InstallerError(
-                f"{location}.executable could not be made executable on POSIX: "
-                f"{relative_executable.as_posix()}"
-            )
+    validate_executable(relative_executable, location)
 
     final_executable = (installed_skill_dir / relative_executable).absolute()
     native = {
@@ -2801,7 +2849,7 @@ def _validated_declared_hook_entries(
     *,
     agent: str,
     field_name: str,
-    staged_skill_dir: Path,
+    validate_executable: Callable[[Path, str], None],
     installed_skill_dir: Path,
 ) -> dict[str, list[dict[str, object]]]:
     if not isinstance(entries, dict):
@@ -2854,7 +2902,7 @@ def _validated_declared_hook_entries(
                         raw_handler,
                         agent=agent,
                         location=location,
-                        staged_skill_dir=staged_skill_dir,
+                        validate_executable=validate_executable,
                         installed_skill_dir=installed_skill_dir,
                     )
                 )
@@ -2937,7 +2985,7 @@ def declared_runtime_hook_entries(
     project: SkillProject,
     agent: str,
     *,
-    staged_skill_dir: Path,
+    validate_executable: Callable[[Path, str], None],
     installed_skill_dir: Path,
 ) -> dict[str, list[dict[str, object]]]:
     config = project.agent_config(agent)
@@ -2964,14 +3012,14 @@ def declared_runtime_hook_entries(
         typed_native,
         agent=agent,
         field_name="hooks",
-        staged_skill_dir=staged_skill_dir,
+        validate_executable=validate_executable,
         installed_skill_dir=installed_skill_dir,
     )
     direct = _validated_declared_hook_entries(
         direct_hooks,
         agent=agent,
         field_name="hooks_direct",
-        staged_skill_dir=staged_skill_dir,
+        validate_executable=validate_executable,
         installed_skill_dir=installed_skill_dir,
     )
     for event, groups in direct.items():
@@ -3441,13 +3489,13 @@ def plan_runtime_hooks(
     previous_manifest: dict[str, object] | None,
     previous_manifest_file: Path | None,
     *,
-    staged_skill_dir: Path,
+    validate_executable: Callable[[Path, str], None],
     enable_hooks: bool = False,
 ) -> RuntimeHookPlan | None:
     desired_entries = declared_runtime_hook_entries(
         project,
         spec.agent,
-        staged_skill_dir=staged_skill_dir,
+        validate_executable=validate_executable,
         installed_skill_dir=spec.skill_dir,
     )
     previous_record = runtime_hook_manifest_record(
@@ -4038,6 +4086,30 @@ def replacement_installation(
     return old_spec, manifest, manifest_file
 
 
+def existing_installation(
+    project: SkillProject, spec: TargetSpec
+) -> tuple[TargetSpec, bool, dict[str, object] | None, Path | None]:
+    skill_exists = spec.skill_dir.exists() or spec.skill_dir.is_symlink()
+    previous_manifest_entry = (
+        read_manifest_with_path(project, spec.skill_dir) if skill_exists else None
+    )
+    previous_manifest = (
+        None if previous_manifest_entry is None else previous_manifest_entry[0]
+    )
+    previous_manifest_file = (
+        None if previous_manifest_entry is None else previous_manifest_entry[1]
+    )
+    if not spec.hook_block and previous_manifest is not None:
+        marker_start = previous_manifest.get("hook_marker_start")
+        marker_end = previous_manifest.get("hook_marker_end")
+        spec = replace(
+            spec,
+            marker_start=marker_start if isinstance(marker_start, str) else spec.marker_start,
+            marker_end=marker_end if isinstance(marker_end, str) else spec.marker_end,
+        )
+    return spec, skill_exists, previous_manifest, previous_manifest_file
+
+
 def stage_install_target(
     project: SkillProject,
     spec: TargetSpec,
@@ -4064,24 +4136,9 @@ def stage_install_target(
         github_source=github_source,
     )
 
-    skill_exists = spec.skill_dir.exists() or spec.skill_dir.is_symlink()
-    previous_manifest_entry = (
-        read_manifest_with_path(project, spec.skill_dir) if skill_exists else None
+    spec, skill_exists, previous_manifest, previous_manifest_file = existing_installation(
+        project, spec
     )
-    previous_manifest = (
-        None if previous_manifest_entry is None else previous_manifest_entry[0]
-    )
-    previous_manifest_file = (
-        None if previous_manifest_entry is None else previous_manifest_entry[1]
-    )
-    if not spec.hook_block and previous_manifest is not None:
-        marker_start = previous_manifest.get("hook_marker_start")
-        marker_end = previous_manifest.get("hook_marker_end")
-        spec = replace(
-            spec,
-            marker_start=marker_start if isinstance(marker_start, str) else spec.marker_start,
-            marker_end=marker_end if isinstance(marker_end, str) else spec.marker_end,
-        )
     runtime_hooks: RuntimeHookPlan | None = None
     previous_version = manifest_package_version(previous_manifest)
     package_version = (
@@ -4225,7 +4282,9 @@ def stage_install_target(
             spec,
             previous_manifest,
             previous_manifest_file,
-            staged_skill_dir=staged_skill_dir,
+            validate_executable=lambda path, location: validate_skill_executable(
+                staged_skill_dir, path, location, editable=installed_is_symlink
+            ),
             enable_hooks=(
                 enable_codex_hooks
                 if spec.agent == "codex"

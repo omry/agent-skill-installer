@@ -1,0 +1,1 @@
+Use `asi install --dry-run` to preview files, target paths, hooks, and companion packages for a local directory or wheel without changing the target or running builds.

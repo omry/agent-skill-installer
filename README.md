@@ -72,6 +72,9 @@ asi --no-ui install ./my-skill \
   --repo
 ```
 
+Add [`--dry-run`](docs/installing-skills.md#preview-an-install) to preview a
+local directory or wheel without changing the target or running builds.
+
 ## Documentation
 
 | Audience | Start here |

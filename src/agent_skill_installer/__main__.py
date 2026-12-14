@@ -51,6 +51,7 @@ from .installer import (
     Revision,
     SkillProject,
     StagedInstall,
+    TargetSpec,
     cleanup_staged_installs,
     commit_staged_installs,
     build_pypi_wheel,
@@ -75,7 +76,9 @@ from .installer import (
     stage_install_target,
     target_spec,
     validate_install_source_selection,
+    wheel_metadata_entry,
 )
+from .preview import preview_install
 from .revisions import extract_snapshot, github_commit, local_revision
 
 
@@ -199,6 +202,11 @@ def command_parsers(prog: str, *, scopes: Sequence[str]):
 
     install = subparsers.add_parser("install", help="Install a skill.")
     add_target_args(install, scopes)
+    install.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview a local directory or wheel without writing files or running builds.",
+    )
     install.add_argument(
         "--replace-skill", metavar="OLD",
         help="Replace this explicitly named ASI-managed installation after confirmation.",
@@ -445,6 +453,8 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
 
     parts: list[object] = [CLI_NAME, "--no-ui", command]
     if command == "install":
+        if getattr(args, "dry_run", False):
+            parts.append("--dry-run")
         if getattr(args, "enable_codex_hooks", False):
             parts.append("--enable-codex-hooks")
         if getattr(args, "enable_gemini_hooks", False):
@@ -529,6 +539,8 @@ def build_no_ui_command(args: argparse.Namespace) -> str | None:
 def ensure_arg_defaults(args: argparse.Namespace) -> None:
     for name, value in {
         "force": False,
+        "dry_run": False,
+        "replace_skill": None,
         "enable_codex_hooks": False,
         "enable_gemini_hooks": False,
         "enable_antigravity_hooks": False,
@@ -1617,11 +1629,14 @@ def complete_install_with_ui(
     if source is None:
         if install_source_count(args) > 1:
             clear_install_sources(args)
+        choices = install_source_choices()
+        if args.dry_run:
+            choices = [item for item in choices if item["value"] in {"local", "wheel"}]
         selected_source = run_prompt(
             INSTALL_SOURCE_FIELDS,
             lambda: prompter.select(
                 "Install source",
-                install_source_choices(),
+                choices,
                 command_preview_builder=lambda value: preview_source_command(args, value),
                 summary_builder=lambda value: install_source_summary(args, source=value),
             ),
@@ -2654,9 +2669,17 @@ def read_prefixed_text(
         if relative_path_for(info.filename) == target:
             try:
                 return archive.read(info).decode()
+            except UnicodeDecodeError as error:
+                raise InstallerError(
+                    f"archive entry is not valid UTF-8: {info.filename}"
+                ) from error
             except (zipfile.BadZipFile, zlib.error, EOFError) as error:
                 raise InstallerError(
                     f"archive entry could not be decompressed: {info.filename}"
+                ) from error
+            except OSError as error:
+                raise InstallerError(
+                    f"archive entry could not be read: {info.filename}"
                 ) from error
     return None
 
@@ -2836,21 +2859,15 @@ def wheel_filename_metadata(wheel_path: Path) -> tuple[str, str]:
 
 
 def wheel_archive_metadata(archive: zipfile.ZipFile) -> dict[str, str]:
-    for info in archive.infolist():
-        if info.is_dir():
-            continue
-        path = PurePosixPath(info.filename)
-        if len(path.parts) != 2:
-            continue
-        if not path.parts[0].endswith(".dist-info") or path.name != "METADATA":
-            continue
-        text = archive.read(info).decode("utf-8", errors="replace")
-        message = Parser().parsestr(text)
-        return {
-            "name": (message.get("Name") or "").strip(),
-            "version": (message.get("Version") or "").strip(),
-        }
-    return {}
+    info = wheel_metadata_entry(archive)
+    if info is None:
+        return {}
+    text = archive.read(info).decode("utf-8", errors="replace")
+    message = Parser().parsestr(text)
+    return {
+        "name": (message.get("Name") or "").strip(),
+        "version": (message.get("Version") or "").strip(),
+    }
 
 
 def wheel_prefix_uses_package_fallback(prefix: PurePosixPath) -> bool:
@@ -3175,9 +3192,11 @@ def stage_project_for_targets(
 def validate_install_plan(
     projects: Sequence[SkillProject],
     args: argparse.Namespace,
-) -> None:
-    seen_targets: set[tuple[str, str, Path]] = set()
+) -> list[tuple[SkillProject, list[TargetSpec]]]:
+    plan = []
+    seen_targets: set[Path] = set()
     for project in projects:
+        targets = []
         for agent in normalize_agents([args.agent]):
             spec = target_spec(
                 project,
@@ -3202,16 +3221,18 @@ def validate_install_plan(
                 getattr(args, "replace_skill", None),
                 source_dir=replacement_source,
             )
-            key = (agent, args.scope, spec.skill_dir)
-            if key in seen_targets:
+            if spec.skill_dir in seen_targets:
                 raise InstallerError(f"duplicate install target: {spec.skill_dir}")
-            seen_targets.add(key)
+            seen_targets.add(spec.skill_dir)
             if spec.skill_dir.exists() or spec.skill_dir.is_symlink():
                 manifest = read_manifest(project, spec.skill_dir)
                 if manifest is None and not args.force:
                     raise InstallerError(
                         f"refusing to replace unowned skill directory: {spec.skill_dir}"
                     )
+            targets.append(spec)
+        plan.append((project, targets))
+    return plan
 
 
 def emit_install_plan_warnings(
@@ -3227,24 +3248,11 @@ def emit_install_plan_warnings(
 
 
 def transaction_created_dirs(
-    projects: Sequence[SkillProject],
-    args: argparse.Namespace,
+    plan: Sequence[tuple[SkillProject, list[TargetSpec]]],
 ) -> list[Path]:
     created_dirs: list[Path] = []
-    for project in projects:
-        for agent in normalize_agents([args.agent]):
-            spec = target_spec(
-                project,
-                agent,
-                args.scope,
-                repo_target=args.repo_target,
-                repo=args.repo if args.scope == "dir" else None,
-                home=args.home,
-                codex_home=args.codex_home,
-                claude_home=args.claude_home,
-                gemini_home=getattr(args, "gemini_home", None),
-                antigravity_home=getattr(args, "antigravity_home", None),
-            )
+    for _, targets in plan:
+        for spec in targets:
             for path in (spec.skill_dir, spec.hook_path):
                 for directory in missing_parent_dirs(path):
                     if directory not in created_dirs:
@@ -3293,7 +3301,7 @@ def stage_selected_project_for_targets(
 
 
 def install_projects_for_targets(
-    projects: Sequence[SkillProject],
+    discovered: Sequence[SkillProject],
     args: argparse.Namespace,
     *,
     local_editable: bool = False,
@@ -3302,13 +3310,32 @@ def install_projects_for_targets(
     pypi_version: str | None = None,
     pypi_wheel_path: Path | None = None,
 ) -> list[InstallResult]:
+    projects = select_source_projects(args, discovered)
     normalize_args_scope(args)
     if getattr(args, "replace_skill", None) is not None and len(projects) != 1:
         raise InstallerError("--replace-skill requires exactly one selected source skill")
-    validate_install_plan(projects, args)
-    replacement_consent(args, projects[0].skill_name)
+    plan = validate_install_plan(projects, args)
+    if not args.dry_run or not args.replace_skill:
+        replacement_consent(args, projects[0].skill_name)
     emit_install_plan_warnings(projects, args)
-    created_dirs = transaction_created_dirs(projects, args)
+    if args.dry_run:
+        enable_hooks = {
+            agent for agent in AGENTS if getattr(args, f"enable_{agent}_hooks", False)
+        }
+        lines = [
+            "Dry run — no changes will be made.",
+            "Discovered skills: " + ", ".join(map(source_skill_name, discovered)),
+        ]
+        for project, targets in plan:
+            lines.extend(
+                preview_install(
+                    project, targets, editable=local_editable, wheel=pypi_wheel_path,
+                    replace_skill=args.replace_skill, enable_hooks=enable_hooks,
+                )
+            )
+        print("\n".join(lines))
+        return []
+    created_dirs = transaction_created_dirs(plan)
     staged_installs: list[StagedInstall] = []
     commit_started = False
     try:
@@ -3334,7 +3361,22 @@ def install_projects_for_targets(
         raise
 
 
+def validate_preview_source(args: argparse.Namespace) -> None:
+    if args.dry_run and (
+        args.github_url is not None
+        or args.pypi_package is not None
+        or args.rev is not None
+        or args.build_from_source
+    ):
+        raise UsageError(
+            "--dry-run supports local directories and wheels only, "
+            "without --rev or --build-from-source"
+        )
+
+
 def run_install(args: argparse.Namespace) -> list[InstallResult]:
+    ensure_arg_defaults(args)
+    validate_preview_source(args)
     if args.github_url is None and (
         args.github_ref is not None or args.github_path is not None
     ):
@@ -3343,7 +3385,7 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
         raise InstallerError("PyPI version requires --pypi-package")
 
     if args.skill_path is not None:
-        projects = select_source_projects(args, read_local_projects(args))
+        projects = read_local_projects(args)
         if any(project.bundled_skill_source is None for project in projects):
             raise InstallerError("local install source was not resolved")
         return install_projects_for_targets(
@@ -3361,7 +3403,6 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
             if not wheel_path.is_file():
                 raise InstallerError(f"wheel file does not exist: {wheel_path}")
             projects = read_pypi_projects(args, wheel_path, None)
-        projects = select_source_projects(args, projects)
         return install_projects_for_targets(
             projects,
             args,
@@ -3382,7 +3423,7 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
             raise InstallerError("GitHub download is unavailable")
         archive_path, projects = validated_download
         results = install_projects_for_targets(
-            select_source_projects(args, projects),
+            projects,
             args,
             github_source=source,
             github_archive_path=archive_path,
@@ -3398,7 +3439,6 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
         version = validated_pypi_version(args)
         if version is None:
             raise InstallerError("validated PyPI wheel did not record a version")
-        projects = select_source_projects(args, projects)
         results = install_projects_for_targets(
             projects,
             args,
@@ -3420,7 +3460,6 @@ def run_install(args: argparse.Namespace) -> list[InstallResult]:
                 version,
                 pypi_project_name=package_name,
             )
-            projects = select_source_projects(args, projects)
             results = install_projects_for_targets(
                 projects,
                 args,
@@ -3539,6 +3578,7 @@ def run_cli(parser: argparse.ArgumentParser, argv: list[str] | None) -> int:
         prepare_source(args)
         if args.github_ref is not None and not args.github_ref.strip():
             raise UsageError("--github-ref must not be empty")
+        validate_preview_source(args)
         prepare_revision(args)
         normalize_pypi_package_args(args)
         if not args.no_ui and running_on_tty() and needs_ui(args):
