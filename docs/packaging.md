@@ -116,8 +116,7 @@ payload files.
 Verify the built artifact before publishing:
 
 ```bash
-agent-skill-installer --no-ui install \
-  --wheel-file dist/your_skill_package-1.2.3-py3-none-any.whl \
+asi --no-ui install dist/your_skill_package-1.2.3-py3-none-any.whl \
   --agent codex \
   --scope dir \
   --repo
@@ -126,7 +125,7 @@ agent-skill-installer --no-ui install \
 After publishing to PyPI, install by package requirement:
 
 ```bash
-agent-skill-installer --no-ui install \
+asi --no-ui install \
   --pypi-package your-skill-package==1.2.3 \
   --agent codex \
   --scope dir \
@@ -187,7 +186,7 @@ must stay inside the selected snapshot. For example, use `..` for a build
 at the repository root when the skill lives in `skill/`. ASI builds a regular
 wheel and copies the declared files. An editable skill symlink skips wheels.
 
-A `--wheel-file` install resolves companions from the directory holding the
+A local wheel install resolves companions from the directory holding the
 skill wheel rather than from an index, which lets an unpublished release ship
 both artifacts in one wheelhouse. See
 [Installing Skills](installing-skills.md) for the index and trust semantics.

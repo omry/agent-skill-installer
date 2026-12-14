@@ -4,6 +4,7 @@ import base64
 import fnmatch
 import json
 import os
+import re
 import shlex
 import stat
 import shutil
@@ -60,6 +61,7 @@ PYPI_METADATA_TIMEOUT_SECONDS = 2.0
 PYPI_DOWNLOAD_TIMEOUT_SECONDS = 10.0
 GITHUB_DOWNLOAD_TIMEOUT_SECONDS = 10.0
 DEFAULT_GITHUB_REF = "main"
+GITHUB_SHORTHAND_PROJECT_RE = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 AGENTS = ("codex", "claude", "gemini", "antigravity")
 SCOPES = ("dir", "global")
 INSTALLER_METADATA_FILE_NAMES = frozenset({CONFIG_FILE_NAME})
@@ -1036,6 +1038,22 @@ def parse_github_url(
             raise InstallerError("GitHub SSH URL must look like git@github.com:OWNER/REPO.git")
         owner, repo = parts
         repo = strip_dot_git(repo)
+    elif "://" not in text:
+        project, separator, shorthand_ref = text.partition("@")
+        if GITHUB_SHORTHAND_PROJECT_RE.fullmatch(project) is None:
+            raise InstallerError(
+                "Expected OWNER/REPO[@REF] or a GitHub URL. "
+                "Use ./ for a local path or --github-path for a subdirectory."
+            )
+        owner, repo = project.split("/")
+        repo = strip_dot_git(repo)
+        if repo in {".", ".."}:
+            raise InstallerError("Invalid GitHub repository name")
+        if separator:
+            if ref is not None:
+                raise InstallerError("Use either @REF or --github-ref")
+            url_ref = shorthand_ref
+        text = f"https://github.com/{owner}/{repo}"
     else:
         parsed = urllib.parse.urlparse(text)
         host = parsed.netloc.lower()

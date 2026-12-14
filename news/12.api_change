@@ -1,0 +1,1 @@
+Use `asi install` with a GitHub repository (`owner/repo@ref`), local directory, or wheel. Select source skills with `--skill`. The `agent-skill-installer` command and existing flags still work.
