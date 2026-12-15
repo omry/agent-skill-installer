@@ -8,8 +8,9 @@ import zipfile
 
 import pytest
 
-from agent_skill_installer import __main__ as cli
-from agent_skill_installer import legacy, revisions
+from asi_tool import __main__ as cli
+from asi_tool import revisions
+from agent_skill_installer import __main__ as legacy
 
 GITHUB = ["--github-url", "https://github.com/example/demo", "--github-ref", "topic"]
 COMMIT = "a" * 40
@@ -102,7 +103,7 @@ def write_companion_wheel(kwargs, contents):
             "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         )
         archive.writestr(f"{name}-1.0.dist-info/RECORD", "")
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     return wheel, installer.file_sha256(wheel), kwargs["package"], "1.0"
 
@@ -180,7 +181,7 @@ def test_revision_build_uses_literal_bracketed_directory(
         files[f"{directory}/skill/SKILL.md"] = "build side effect"
 
     downloads = github_archive(monkeypatch, files)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     temporary_dirs = []
     make_temporary_directory = installer.tempfile.TemporaryDirectory
@@ -314,7 +315,7 @@ def test_mixed_companions_use_separate_sources(tmp_path, monkeypatch, install):
           skill_path: other
 """
     github_archive(monkeypatch, files)
-    from agent_skill_installer import installer
+    from asi_tool import installer
     build = installer.build_external_wheel
 
     def resolve(**kwargs):
@@ -345,7 +346,7 @@ def test_github_bare_wheel_url_companion_supported(tmp_path, monkeypatch, instal
     files = FILES.copy()
     files["skill/agent-skill-installer.yaml"] = config
     github_archive(monkeypatch, files)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     requests = []
 
@@ -415,7 +416,7 @@ def test_source_build_rejects_invalid_root_ref_query(
 
     monkeypatch.setattr(cli, "github_commit", unexpected_resolution)
     monkeypatch.setattr(cli, "download_github_archive", unexpected_resolution)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     monkeypatch.setattr(installer, "build_external_wheel", unexpected_resolution)
     url = f"https://github.com/example/demo?{query}"
@@ -443,7 +444,7 @@ def test_revision_build_rejects_companion_created_by_prior_build(
     files = FILES.copy()
     files["skill/agent-skill-installer.yaml"] = config
     downloads = github_archive(monkeypatch, files)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     builds = []
 
@@ -480,7 +481,7 @@ def test_revision_companions_build_from_independent_snapshots(
     files = FILES.copy()
     files["skill/agent-skill-installer.yaml"] = config
     downloads = github_archive(monkeypatch, files)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     build_roots = []
 
@@ -516,7 +517,7 @@ def test_keyboard_interrupt_cleans_source_build_staging(
         assert install("--skill-path", str(local), "--editable") == 0
 
     downloads = github_archive(monkeypatch, FILES)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     def interrupt(**kwargs):
         raise KeyboardInterrupt
@@ -596,7 +597,7 @@ def test_malformed_companion_url_fails_cleanly(
 
         monkeypatch.setattr(cli, "local_revision", record_local_revision)
 
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     def unexpected_build(**kwargs):
         pytest.fail("malformed companion requirement reached pip")
@@ -619,7 +620,7 @@ def test_malformed_companion_url_fails_cleanly(
     [BAD_COMPANION_URL, "https://example.org/demo_client-1.0-py3-none-any.whl"],
 )
 def test_wheelhouse_companion_urls_reject_before_pip(tmp_path, monkeypatch, package):
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     calls = []
 
@@ -643,7 +644,7 @@ def test_wheelhouse_companion_urls_reject_before_pip(tmp_path, monkeypatch, pack
 
 
 def test_valid_named_http_wheel_requirement_remains_allowed():
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     installer.require_distribution_requirement(
         "demo-client @ https://example.invalid/demo-1.0-py3-none-any.whl",
@@ -659,7 +660,7 @@ def test_github_source_build_rejects_nul_ref_before_resolution(
 
     monkeypatch.setattr(revisions, "vcs_output", unexpected_resolution)
     monkeypatch.setattr(cli, "download_github_archive", unexpected_resolution)
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     monkeypatch.setattr(installer, "build_external_wheel", unexpected_resolution)
     url = "https://github.com/example/demo?ref=release%00"
@@ -731,7 +732,7 @@ def test_github_commit_rejects_malformed_ref_advertisement(monkeypatch):
     ],
 )
 def test_source_archive_urls_remain_rejected_without_consent(package):
-    from agent_skill_installer import installer
+    from asi_tool import installer
 
     with pytest.raises(installer.InstallerError, match="must not use a direct reference"):
         installer.require_distribution_requirement(package, None)

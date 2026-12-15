@@ -1,7 +1,7 @@
 # API And Wrapper CLI
 
-This guide is for maintainers who want to expose a project-specific installer
-command or use the installer from Python. To publish a skill as a Python
+You can use Agent Stuff Installer (ASI) from Python or expose a
+project-specific installer command. To publish a skill as a Python
 package, including platform-specific wheel layouts, see
 [Packaging](packaging.md).
 
@@ -13,14 +13,14 @@ used through the Python API or a wrapper CLI. See
 
 A package may expose its own installer command for branded UX, custom defaults,
 or direct integration with the shared installer UI. In that case, add a runtime
-dependency and delegate to `agent_skill_installer.cli.main`.
+dependency and delegate to `asi_tool.cli.main`.
 
 ```toml
 [project]
 name = "your-skill-package"
 version = "1.2.3"
 dependencies = [
-  "agent-skill-installer>=0.1.0",
+  "asi-tool>=0.8.0",
 ]
 
 [project.scripts]
@@ -32,8 +32,8 @@ Example `src/your_skill_package/cli.py`:
 ```python
 from __future__ import annotations
 
-from agent_skill_installer import SkillProject
-from agent_skill_installer.cli import main as installer_main
+from asi_tool import SkillProject
+from asi_tool.cli import main as installer_main
 
 from . import __version__
 
@@ -100,7 +100,7 @@ in `agent-skill-installer.yaml` or `installer_config` instead.
 Applications, tests, or custom automation can import `Installer` directly:
 
 ```python
-from agent_skill_installer import Installer, SkillProject
+from asi_tool import Installer, SkillProject
 
 PROJECT = SkillProject(
     package_name="your-skill-package",

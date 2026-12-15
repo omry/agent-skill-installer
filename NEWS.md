@@ -1,4 +1,4 @@
-# Agent Skill Installer Release Notes
+# Agent Stuff Installer (ASI) Release Notes
 
 <!-- TOWNCRIER -->
 

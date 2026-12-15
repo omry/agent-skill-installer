@@ -12,6 +12,8 @@ import urllib.request
 
 import pytest
 
+from tools import pypi_release
+
 
 WORKFLOW = Path(__file__).parents[2] / ".github/workflows/publish.yml"
 
@@ -19,12 +21,10 @@ WORKFLOW = Path(__file__).parents[2] / ".github/workflows/publish.yml"
 @pytest.fixture
 def verify_pypi(tmp_path, monkeypatch):
     """Run the release job's actual verification code with a simulated clock."""
-    workflow = WORKFLOW.read_text()
-    step = workflow.split("      - name: Verify PyPI artifact provenance\n", 1)[1]
-    code = textwrap.dedent(step.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VERSION", "0.7.0")
     monkeypatch.setenv("COMMIT", "a" * 40)
+    monkeypatch.setattr(pypi_release, "filenames", lambda *_: {"pkg.whl", "pkg.tar.gz"})
     Path("dist").mkdir()
     for name in ("pkg.whl", "pkg.tar.gz"):
         Path("dist", name).write_bytes(name.encode())
@@ -60,7 +60,7 @@ def verify_pypi(tmp_path, monkeypatch):
             patch.setattr(urllib.request, "urlopen", fetch)
             patch.setattr(time, "monotonic", lambda: elapsed)
             patch.setattr(time, "sleep", sleep)
-            exec(code, {})
+            pypi_release.check("agent-skill-installer", "0.7.0")
         return elapsed
 
     return run
@@ -135,7 +135,11 @@ def test_pypi_verification_precedes_tagging():
     upload = workflow.index("uses: pypa/gh-action-pypi-publish")
     verify = workflow.index("- name: Verify PyPI artifact provenance")
     tag = workflow.index("- name: Create immutable release tag")
-    assert upload < verify < tag
+    core = workflow.index("python tools/pypi_release.py verify asi-tool")
+    legacy = workflow.index("python tools/pypi_release.py stage agent-skill-installer")
+    upload_legacy = workflow.rindex("uses: pypa/gh-action-pypi-publish")
+    assert upload < core < legacy < upload_legacy < verify < tag
+    assert "python tools/pypi_release.py verify\n" in workflow[verify:tag]
     assert "Wait for PyPI visibility" not in workflow[upload:verify]
 
 
@@ -156,6 +160,41 @@ def test_nonempty_release_notes_are_checked_before_pypi_upload() -> None:
     validation = workflow[:upload]
 
     assert "match is None or not match.group(1).strip()" in validation
+
+
+@pytest.mark.parametrize(
+    "version, title",
+    [("0.8.0", "Agent Stuff Installer"), ("0.7.0", "Agent Skill Installer")],
+)
+def test_release_title_and_notes_follow_the_version_heading(
+    tmp_path, monkeypatch, version, title
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VERSION", version)
+    monkeypatch.setenv("GITHUB_ENV", "github-env")
+    monkeypatch.setenv("RELEASE_NOTES_FILE", "notes.md")
+    Path("NEWS.md").write_text(
+        "<!-- TOWNCRIER -->\n"
+        "## Agent Stuff Installer 0.8.0 (2026-12-15)\n\nNotes for 0.8.0\n\n"
+        "## Agent Skill Installer 0.7.0 (2026-12-13)\n\nNotes for 0.7.0\n"
+    )
+    Path("pyproject.toml").write_text(f'version = "{version}"\n')
+    Path("src/asi_tool").mkdir(parents=True)
+    Path("src/asi_tool/__init__.py").write_text(f'__version__ = "{version}"\n')
+    Path("legacy").mkdir()
+    Path("legacy/pyproject.toml").write_text(
+        f'version = "{version}"\ndependencies = ["asi-tool=={version}"]\n'
+    )
+    Path("news").mkdir()
+
+    workflow = WORKFLOW.read_text()
+    for name in ("Verify prepared release metadata", "Extract Towncrier release notes"):
+        step = workflow.split(f"      - name: {name}\n", 1)[1]
+        code = step.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
+        exec(textwrap.dedent(code), {})
+
+    assert Path("notes.md").read_text() == f"Notes for {version}\n"
+    assert Path("github-env").read_text() == f"RELEASE_TITLE={title} {version}\n"
 
 
 def test_existing_release_is_published_when_repaired() -> None:
@@ -211,7 +250,7 @@ def test_release_wait_executes_paginated_job_filter(tmp_path, conclusion) -> Non
     workflow = WORKFLOW.read_text()
     step = workflow.split("      - name: Wait for release validation\n", 1)[1]
     script = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
-    script = script.replace("${{ github.repository }}", "omry/agent-skill-installer")
+    script = script.replace("${{ github.repository }}", "omry/asi")
     script = script.replace("${{ github.run_id }}", "123")
     fixture = tmp_path / "jobs.json"
     fixture.write_text(json.dumps([
@@ -251,7 +290,7 @@ def test_publish_wait_covers_the_workflow_job_lifetime() -> None:
     publish = workflow[publish_start:release_start]
 
     assert "timeout-minutes: 360" in publish
-    assert "deadline=$((SECONDS + 21000))" in publish
+    assert "deadline=$((SECONDS + 18600))" in publish
 
 
 def test_failed_validation_cancels_pending_pypi_approval() -> None:
@@ -284,3 +323,28 @@ def test_already_published_recovery_skips_pypi_approval() -> None:
     assert "already_published" in publication_status
     assert "needs: publication_status" in publish
     assert "needs.publication_status.outputs.already_published != 'true'" in publish
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+@pytest.mark.parametrize("project", pypi_release.PROJECTS)
+def test_recovery_stages_only_missing_artifacts(tmp_path, monkeypatch, count, project):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", "output")
+    Path("dist").mkdir()
+    names = sorted(pypi_release.filenames(project, "0.8.0"))
+    for name in names:
+        Path("dist", name).write_bytes(name.encode())
+
+    def published(*args):
+        if count == 0:
+            raise HTTPError("url", 404, "not found", {}, None)
+        return [
+            {"filename": name, "digests": {"sha256": sha256(name.encode()).hexdigest()}}
+            for name in names[:count]
+        ]
+
+    monkeypatch.setattr(pypi_release, "published", published)
+    assert pypi_release.complete(project, "0.8.0") == (count == 2)
+    pypi_release.check(project, "0.8.0", stage=True)
+    assert sorted(p.name for p in Path("upload", project).iterdir()) == names[count:]
+    assert Path("output").read_text().strip() == ("upload=true" if count < 2 else "upload=false")

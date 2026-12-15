@@ -23,6 +23,7 @@ from .cli import (
     Prompter,
     SCOPE_LABELS,
     TARGET_ALL,
+    TEXTUAL_APP_TITLE,
     TextualPrompter,
     UsageError as CliUsageError,
     codex_hook_consent,
@@ -85,7 +86,7 @@ from .revisions import extract_snapshot, github_commit, local_revision
 
 
 CLI_NAME = "asi"
-GENERIC_IMPORT_NAME = "agent_skill_installer"
+GENERIC_IMPORT_NAME = "asi_tool"
 RECENT_STATE_DIR_NAME = ".agent-skill-installer"
 RECENT_INSTALLS_FILE_NAME = "recent-installations.json"
 RECENT_PYPI_LIMIT = 10
@@ -165,10 +166,10 @@ class UsageError(Exception):
 
 def generic_project() -> SkillProject:
     return SkillProject(
-        package_name="agent-skill-installer",
+        package_name="asi-tool",
         import_name=GENERIC_IMPORT_NAME,
         version=__version__,
-        skill_name="agent-skill-installer",
+        skill_name="asi-tool",
         cli_name=CLI_NAME,
         description="Install and uninstall agent skills.",
         installer_config=InstallerConfig(),
@@ -183,7 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
 def command_parsers(prog: str, *, scopes: Sequence[str]):
     parser = argparse.ArgumentParser(
         prog=prog,
-        description="Install or uninstall agent skills from generic sources.",
+        description=f"{TEXTUAL_APP_TITLE} installs and removes agent skills.",
     )
     parser.add_argument(
         "--version",
@@ -2225,7 +2226,7 @@ def complete_uninstall_with_ui(
         selected_skill = run_prompt(
             UNINSTALL_FIELDS,
             lambda: prompter.select(
-                "Skills installed by Agent Skill Installer",
+                f"Skills installed by {TEXTUAL_APP_TITLE}",
                 installed_skill_group_choices(groups),
                 command_preview_builder=uninstall_group_preview,
                 summary_builder=uninstall_group_summary,

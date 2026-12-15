@@ -1,7 +1,7 @@
 # Authoring Skills
 
-This guide is for people writing a skill directory or a GitHub repository
-you can install with `asi`.
+This guide shows how to write a skill that Agent Stuff Installer (ASI) can
+install from a local directory or a GitHub repository.
 
 A skill is just a directory with `SKILL.md` and any supporting files it needs.
 It does not need `pyproject.toml` or `MANIFEST.in` unless you also want to
@@ -24,7 +24,7 @@ register those plugin-level features; ASI still copies files that are inside the
 selected raw skill directory. See [Codex's plugin documentation](https://developers.openai.com/codex/plugins/build)
 when the plugin itself is the distribution unit. ASI's plugin support remains a
 separate design question; see
-[issue #14](https://github.com/omry/agent-skill-installer/issues/14).
+[issue #14](https://github.com/omry/asi/issues/14).
 
 | Target | Default activation text | Instruction file or rule | Hook representation |
 | --- | --- | --- | --- |
@@ -422,12 +422,12 @@ without changing the target.
 This support manages standalone native `hooks.json` (Codex and Antigravity) and
 `settings.json` `hooks` (Gemini CLI) entries only. Packaging and installing
 Codex plugin-provided hooks or MCP servers is tracked separately in
-[issue #14](https://github.com/omry/agent-skill-installer/issues/14).
+[issue #14](https://github.com/omry/asi/issues/14).
 
 You can check a config file directly from Python:
 
 ```bash
-python -c 'from agent_skill_installer import load_installer_config; load_installer_config("agent-skill-installer.yaml")'
+python -c 'from asi_tool import load_installer_config; load_installer_config("agent-skill-installer.yaml")'
 ```
 
 ## Local Testing

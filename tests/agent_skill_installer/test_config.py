@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_skill_installer.config import (
+from asi_tool.config import (
     InstallerConfigError,
     load_installer_config,
     load_installer_config_text,

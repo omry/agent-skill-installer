@@ -1,5 +1,5 @@
-from agent_skill_installer import SkillProject
-from agent_skill_installer.cli import main as installer_main
+from asi_tool import SkillProject
+from asi_tool.cli import main as installer_main
 
 from . import __version__
 

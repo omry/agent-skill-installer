@@ -3,9 +3,9 @@ requires = ["setuptools==82.0.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-skill-installer"
+name = "asi-tool"
 version = "0.7.0"
-description = "Generic installer core for projects that distribute agent skills"
+description = "Agent Stuff Installer (ASI) installs skills and companion packages for Codex, Claude Code, Gemini CLI, and Antigravity"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -34,29 +34,29 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/omry/agent-skill-installer"
-Repository = "https://github.com/omry/agent-skill-installer"
-Issues = "https://github.com/omry/agent-skill-installer/issues"
-Documentation = "https://github.com/omry/agent-skill-installer#readme"
+Homepage = "https://github.com/omry/asi"
+Repository = "https://github.com/omry/asi"
+Issues = "https://github.com/omry/asi/issues"
+Documentation = "https://github.com/omry/asi#readme"
 
 [project.scripts]
-asi = "agent_skill_installer.__main__:main"
-agent-skill-installer = "agent_skill_installer.legacy:main"
+asi = "asi_tool.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["asi_tool", "asi_tool.*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "src", "legacy/src"]
 
 [tool.towncrier]
-package = "agent_skill_installer"
+package = "asi_tool"
 package_dir = "src"
 filename = "NEWS.md"
 directory = "news/"
-title_format = "## Agent Skill Installer {version} ({project_date})"
+title_format = "## Agent Stuff Installer {version} ({project_date})"
 template = "news/_template.rst"
-issue_format = "[#{issue}](https://github.com/omry/agent-skill-installer/issues/{issue})"
+issue_format = "[#{issue}](https://github.com/omry/asi/issues/{issue})"
 start_string = "<!-- TOWNCRIER -->\n"
 underlines = [""]
 

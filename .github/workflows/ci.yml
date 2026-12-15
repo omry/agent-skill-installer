@@ -38,7 +38,7 @@ jobs:
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e . pytest build "setuptools>=77"
+          python -m pip install -e . -e ./legacy pytest build "setuptools>=77"
 
       - name: Run tests
         run: python -m pytest tests
@@ -73,6 +73,7 @@ jobs:
       - name: Build wheel and sdist
         run: |
           python -m build
+          python -m build -o dist legacy
           python tools/reproducible_artifacts.py dist "$SOURCE_DATE_EPOCH"
 
       - name: Check distribution metadata

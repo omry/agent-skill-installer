@@ -1,8 +1,8 @@
 import argparse
 from pathlib import Path
 
-from agent_skill_installer import Installer, SkillProject
-from agent_skill_installer.cli import format_status_line
+from asi_tool import Installer, SkillProject
+from asi_tool.cli import format_status_line
 
 
 EXAMPLE_DIR = Path(__file__).resolve().parent

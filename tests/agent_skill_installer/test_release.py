@@ -62,16 +62,20 @@ def test_parse_config_rejects_invalid_arguments(
 
 
 def write_release_tree(root: Path) -> None:
-    (root / "src/agent_skill_installer").mkdir(parents=True)
+    (root / "src/asi_tool").mkdir(parents=True)
+    (root / "legacy").mkdir()
+    (root / "legacy/pyproject.toml").write_text(
+        'version = "0.3.0"\ndependencies = ["asi-tool==0.3.0"]\n'
+    )
     (root / "news").mkdir()
     (root / "pyproject.toml").write_text(
-        '[project]\nname = "agent-skill-installer"\nversion = "0.3.0"\n'
+        '[project]\nname = "asi-tool"\nversion = "0.3.0"\n'
     )
-    (root / "src/agent_skill_installer/__init__.py").write_text(
+    (root / "src/asi_tool/__init__.py").write_text(
         '__version__ = "0.3.0"\n'
     )
     (root / "NEWS.md").write_text(
-        "# Agent Skill Installer Release Notes\n\n"
+        "# Agent Stuff Installer (ASI) Release Notes\n\n"
         "<!-- TOWNCRIER -->\n\n"
         "## Agent Skill Installer 0.3.0 (2026-06-12)\n\n"
         "Old release.\n"
@@ -91,7 +95,7 @@ def test_prepare_tree_updates_versions_and_renders_notes(tmp_path: Path) -> None
         text = text.replace(
             release.NEWS_MARKER,
             release.NEWS_MARKER
-            + "\n## Agent Skill Installer 0.4.0 (2026-09-01)\n\n"
+            + "\n## Agent Stuff Installer 0.4.0 (2026-09-01)\n\n"
             + "### API changes and deprecations\n\n"
             + "- Resolve local companions. ([#36](https://example.invalid/36))\n\n",
         )
@@ -108,10 +112,13 @@ def test_prepare_tree_updates_versions_and_renders_notes(tmp_path: Path) -> None
     assert fragments == [Path("news/36.api_change")]
     assert 'version = "0.4.0"' in (tmp_path / "pyproject.toml").read_text()
     assert '__version__ = "0.4.0"' in (
-        tmp_path / "src/agent_skill_installer/__init__.py"
+        tmp_path / "src/asi_tool/__init__.py"
     ).read_text()
-    notes = release.release_notes((tmp_path / "NEWS.md").read_text(), "0.4.0")
+    news = (tmp_path / "NEWS.md").read_text()
+    notes = release.release_notes(news, "0.4.0")
     assert notes.startswith("### API changes and deprecations")
+    assert "Old release." not in notes
+    assert release.release_notes(news, "0.3.0") == "Old release.\n"
     assert commands[0][-5:] == (
         "--version",
         "0.4.0",
@@ -158,6 +165,8 @@ def test_apply_prepared_tree_copies_release_files_and_consumes_fragments(
     )
 
     assert 'version = "0.4.0"' in (root / "pyproject.toml").read_text()
+    legacy = (root / "legacy/pyproject.toml").read_text()
+    assert 'version = "0.4.0"' in legacy and 'asi-tool==0.4.0' in legacy
     assert (root / "NEWS.md").read_text() == "prepared notes\n"
     assert not (root / "news/36.api_change").exists()
 
@@ -283,7 +292,8 @@ def test_sapling_commit_tracks_consumed_fragments(
             "sl",
             "addremove",
             "pyproject.toml",
-            "src/agent_skill_installer/__init__.py",
+            str(Path("legacy/pyproject.toml")),
+            str(Path("src/asi_tool/__init__.py")),
             "NEWS.md",
             "news",
         ),
@@ -296,7 +306,7 @@ def test_dispatch_publish_returns_exact_workflow_run_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     expected = (
-        "https://github.com/omry/agent-skill-installer/actions/runs/123456789"
+        "https://github.com/omry/asi/actions/runs/123456789"
     )
 
     monkeypatch.setattr(
@@ -333,7 +343,7 @@ def test_dispatch_publish_falls_back_when_run_url_is_unavailable(
     )
 
     assert actual == (
-        "https://github.com/omry/agent-skill-installer/"
+        "https://github.com/omry/asi/"
         "actions/workflows/publish.yml"
     )
 
@@ -372,7 +382,7 @@ def test_publish_approval_preflight_links_unprotected_environment(
         release.require_publish_approval(tmp_path)
 
     assert (
-        "https://github.com/omry/agent-skill-installer/settings/"
+        "https://github.com/omry/asi/settings/"
         "environments/123/edit" in str(error.value)
     )
 
@@ -380,7 +390,7 @@ def test_publish_approval_preflight_links_unprotected_environment(
 def test_publish_result_labels_exact_approval_page(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run_url = "https://github.com/omry/agent-skill-installer/actions/runs/123"
+    run_url = "https://github.com/omry/asi/actions/runs/123"
 
     release.print_dispatch_result(
         release.ReleaseConfig(version="0.4.0", publish=True),
@@ -400,7 +410,7 @@ def test_publish_result_labels_fallback_workflow_page(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     workflow_url = (
-        "https://github.com/omry/agent-skill-installer/"
+        "https://github.com/omry/asi/"
         "actions/workflows/publish.yml"
     )
 
@@ -430,10 +440,10 @@ def test_recovery_commit_dispatches_without_local_preparation(
     ) -> str:
         assert root == tmp_path
         dispatched.append((config, exact_commit))
-        return "https://github.com/omry/agent-skill-installer/actions/runs/1"
+        return "https://github.com/omry/asi/actions/runs/1"
 
     monkeypatch.setattr(release, "dispatch_publish", fake_dispatch)
-    monkeypatch.setattr(release, "pypi_published", lambda version: False)
+    monkeypatch.setattr(release, "pypi_published", lambda *args, **kwargs: False)
     monkeypatch.setattr(
         release,
         "require_publish_approval",
@@ -490,7 +500,7 @@ def test_publish_prepares_commits_pushes_and_dispatches_exact_commit(
         fragments=[Path("news/36.api_change")],
     )
 
-    monkeypatch.setattr(release, "pypi_published", lambda version: False)
+    monkeypatch.setattr(release, "pypi_published", lambda *args, **kwargs: False)
     monkeypatch.setattr(release, "require_publish_approval", lambda root, verbose: None)
     monkeypatch.setattr(
         release.Vcs,
@@ -510,7 +520,7 @@ def test_publish_prepares_commits_pushes_and_dispatches_exact_commit(
         "dispatch_publish",
         lambda root, plan, exact_commit: (
             events.append(("dispatch", plan, exact_commit))
-            or "https://github.com/omry/agent-skill-installer/actions/runs/1"
+            or "https://github.com/omry/asi/actions/runs/1"
         ),
     )
 

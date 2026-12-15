@@ -18,19 +18,19 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from agent_skill_installer import __version__
-from agent_skill_installer.agent_configs.gemini import (
+from asi_tool import __version__
+from asi_tool.agent_configs.gemini import (
     GeminiAgentConfig,
     GeminiHookMatcher,
     GeminiSkillCommandHook,
 )
-from agent_skill_installer.config import (
+from asi_tool.config import (
     CONFIG_FILE_NAME,
     InstallerConfig,
     load_installer_config_text,
 )
-from agent_skill_installer import legacy
-from agent_skill_installer.__main__ import (
+from agent_skill_installer import __main__ as legacy
+from asi_tool.__main__ import (
     build_parser as build_generic_parser,
     complete_with_ui as complete_generic_with_ui,
     load_recent_github_urls,
@@ -44,7 +44,7 @@ from agent_skill_installer.__main__ import (
     run_install as run_generic_install,
     run_uninstall as run_generic_uninstall,
 )
-from agent_skill_installer.cli import (
+from asi_tool.cli import (
     BackRequested,
     DEFAULT_EMPTY_COMMAND_PREVIEW_MESSAGE,
     PROMPT_BACK,
@@ -64,7 +64,7 @@ from agent_skill_installer.cli import (
     target_choices,
     update_command_preview_display,
 )
-from agent_skill_installer.installer import (
+from asi_tool.installer import (
     PYPI_METADATA_TIMEOUT_SECONDS,
     InstallationStatus,
     Installer,
@@ -337,7 +337,7 @@ def patch_generic_pypi_build(
         return target, version
 
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.build_pypi_wheel",
+        "asi_tool.__main__.build_pypi_wheel",
         fake_build_pypi_wheel,
     )
 
@@ -515,7 +515,7 @@ def test_repo_flag_requires_vcs_repo(tmp_path: Path, monkeypatch) -> None:
     project = make_project(tmp_path)
     target = tmp_path / "plain-directory"
     target.mkdir()
-    monkeypatch.setattr("agent_skill_installer.installer.find_repo_root", lambda _: None)
+    monkeypatch.setattr("asi_tool.installer.find_repo_root", lambda _: None)
 
     with pytest.raises(InstallerError, match="--repo requires"):
         Installer(project).install(
@@ -788,7 +788,7 @@ installer:
         raise AssertionError("editable skill installs should not resolve external wheels")
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -827,7 +827,7 @@ def test_pypi_wheel_install_extracts_only_project_skill(
     wheel = make_skill_wheel(tmp_path / "example.whl", project, skill_text="pypi\n")
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: wheel,
     )
 
@@ -1015,7 +1015,7 @@ installer:
     pip_requests: list[tuple[str, str | None, Path | None]] = []
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: skill_wheel,
     )
     def fake_build_external_wheel(
@@ -1033,7 +1033,7 @@ installer:
         return target, digest, "arbiter-client", "2.4.7"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1107,7 +1107,7 @@ installer:
         tmp_path / "arbiter_client-2.4.7-py3-none-any.whl"
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: skill_wheel,
     )
     def fake_build_external_wheel(
@@ -1124,7 +1124,7 @@ installer:
         return target, hashlib.sha256(target.read_bytes()).hexdigest(), "arbiter-client", "2.4.7"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1168,7 +1168,7 @@ installer:
         data="replacement skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: skill_wheel,
     )
 
@@ -1191,7 +1191,7 @@ installer:
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1237,7 +1237,7 @@ installer:
         data="#!/bin/sh\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: skill_wheel,
     )
 
@@ -1260,7 +1260,7 @@ installer:
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1289,7 +1289,7 @@ def test_pypi_external_wheel_failure_keeps_existing_install(
         skill_text="old skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: old_wheel,
     )
     Installer(project).install(["codex"], "repo", repo=repo, pypi_version="1.0.0")
@@ -1318,7 +1318,7 @@ installer:
         data="replacement skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: new_wheel,
     )
 
@@ -1341,7 +1341,7 @@ installer:
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1374,7 +1374,7 @@ def test_pypi_external_wheel_reinstall_swaps_prepared_skill(
         skill_text="old skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: old_wheel,
     )
     Installer(project).install(["codex"], "repo", repo=repo, pypi_version="1.0.0")
@@ -1402,7 +1402,7 @@ installer:
         data="#!/bin/sh\necho arbiter\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: new_wheel,
     )
 
@@ -1425,7 +1425,7 @@ installer:
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -1451,7 +1451,7 @@ def test_pypi_reinstall_reports_live_skill_when_cleanup_fails(
         skill_text="old skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: old_wheel,
     )
     Installer(project).install(["codex"], "repo", repo=repo, pypi_version="1.0.0")
@@ -1462,10 +1462,10 @@ def test_pypi_reinstall_reports_live_skill_when_cleanup_fails(
         skill_text="new skill\n",
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: new_wheel,
     )
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     original_remove_existing_path = installer_module.remove_existing_path
 
@@ -1475,7 +1475,7 @@ def test_pypi_reinstall_reports_live_skill_when_cleanup_fails(
         original_remove_existing_path(path)
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.remove_existing_path",
+        "asi_tool.installer.remove_existing_path",
         fail_backup_cleanup,
     )
 
@@ -1498,7 +1498,7 @@ def test_install_reports_live_skill_when_staging_cleanup_fails(
     project = make_project(tmp_path)
     repo = make_repo(tmp_path / "repo")
     skill_dir = repo / ".codex" / "skills" / project.skill_name
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     original_remove_existing_path = installer_module.remove_existing_path
 
@@ -1508,7 +1508,7 @@ def test_install_reports_live_skill_when_staging_cleanup_fails(
         original_remove_existing_path(path)
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.remove_existing_path",
+        "asi_tool.installer.remove_existing_path",
         fail_staging_cleanup,
     )
 
@@ -1541,7 +1541,7 @@ def patch_pip_wheel_run(
         make_external_wheel(wheel_dir / "arbiter_client-2.4.7-py3-none-any.whl")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr("agent_skill_installer.installer.subprocess.run", fake_run)
+    monkeypatch.setattr("asi_tool.installer.subprocess.run", fake_run)
 
 
 def test_run_pip_wheel_uses_current_python_module(
@@ -1675,7 +1675,7 @@ def test_run_pip_wheel_resolves_from_a_working_directory_it_controls(
         make_external_wheel(wheel_dir / "arbiter_client-2.4.7-py3-none-any.whl")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr("agent_skill_installer.installer.subprocess.run", fake_run)
+    monkeypatch.setattr("asi_tool.installer.subprocess.run", fake_run)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "arbiter_client-9.9.9-py3-none-any.whl").write_text("decoy")
 
@@ -1738,7 +1738,7 @@ def test_pypi_wheel_install_rejects_invalid_skill_frontmatter(
     )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: wheel,
     )
 
@@ -1762,7 +1762,7 @@ def test_github_install_extracts_skill_from_repository_archive(
     archive = make_github_archive(tmp_path / "github.zip", skill_text="github\n")
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_github_archive",
+        "asi_tool.installer.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -1799,7 +1799,7 @@ def test_github_install_rejects_invalid_skill_frontmatter(
     )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_github_archive",
+        "asi_tool.installer.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -1832,7 +1832,7 @@ def test_github_install_accepts_tree_url_for_nested_skill(
         return archive
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_github_archive",
+        "asi_tool.installer.download_github_archive",
         fake_download,
     )
 
@@ -2217,7 +2217,7 @@ def test_install_source_metadata_requires_vcs_repo(
     (checkout / ".git").rmdir()
     monkeypatch.chdir(checkout)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.find_repo_root",
+        "asi_tool.installer.find_repo_root",
         lambda _start=None: None,
     )
 
@@ -2268,7 +2268,7 @@ def test_published_pypi_versions_filters_wheel_releases(
 ) -> None:
     project = make_project(tmp_path)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.fetch_json_url",
+        "asi_tool.installer.fetch_json_url",
         lambda _url, **_kwargs: {
             "releases": {
                 "1.0.0": [{"packagetype": "bdist_wheel"}],
@@ -2300,7 +2300,7 @@ def test_fetch_json_url_uses_metadata_timeout(monkeypatch) -> None:
         return FakeResponse()
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.urllib.request.urlopen",
+        "asi_tool.installer.urllib.request.urlopen",
         fake_urlopen,
     )
 
@@ -2860,7 +2860,7 @@ installer:
         tmp_path / "arbiter_client-2.4.7-py3-none-any.whl"
     )
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: skill_wheel,
     )
 
@@ -2875,7 +2875,7 @@ installer:
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -3048,7 +3048,7 @@ installer:
         replacements.append((Path(source), Path(destination)))
         real_replace(source, destination)
 
-    monkeypatch.setattr("agent_skill_installer.installer.os.replace", record_replace)
+    monkeypatch.setattr("asi_tool.installer.os.replace", record_replace)
 
     Installer(project).install(["codex"], "repo", repo=repo, enable_codex_hooks=True)
 
@@ -3417,7 +3417,7 @@ installer:
     hooks_path.parent.mkdir()
     original = '{\n  "hooks": {}\n}\n'
     hooks_path.write_text(original)
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     original_apply = installer_module.apply_runtime_hook_plan
 
@@ -3426,7 +3426,7 @@ installer:
         raise InstallerError("runtime hook write failed")
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.apply_runtime_hook_plan",
+        "asi_tool.installer.apply_runtime_hook_plan",
         apply_then_fail,
     )
 
@@ -3470,7 +3470,7 @@ installer:
             encoding = "cp1252"
         return original_read_text(path, encoding, *args, **kwargs)
 
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     original_apply = installer_module.apply_runtime_hook_plan
     written_settings: list[bytes] = []
@@ -3482,7 +3482,7 @@ installer:
 
     monkeypatch.setattr(Path, "read_text", read_text_with_cp1252_default)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.apply_runtime_hook_plan",
+        "asi_tool.installer.apply_runtime_hook_plan",
         apply_then_fail,
     )
 
@@ -3833,7 +3833,7 @@ def test_cli_no_ui_pypi_version_install(
     repo = make_repo(tmp_path / "repo")
     wheel = make_skill_wheel(tmp_path / "example.whl", project)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_pypi_wheel",
+        "asi_tool.installer.download_pypi_wheel",
         lambda _project, _version, _download_dir: wheel,
     )
 
@@ -3878,7 +3878,7 @@ def test_cli_no_ui_pypi_install_uses_pip_resolution(
         return wheel, "2.1.0"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_pypi_wheel",
+        "asi_tool.installer.build_pypi_wheel",
         fake_build_pypi_wheel,
     )
 
@@ -3916,7 +3916,7 @@ def test_cli_no_ui_github_url_install(
     repo = make_repo(tmp_path / "repo")
     archive = make_github_archive(tmp_path / "github.zip")
     monkeypatch.setattr(
-        "agent_skill_installer.installer.download_github_archive",
+        "asi_tool.installer.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -3964,7 +3964,7 @@ def test_cli_no_ui_pypi_version_download_error_names_attempted_package(
     def fail_download(_project: SkillProject, _version: str, _download_dir: Path) -> Path:
         raise InstallerError("metadata not found")
 
-    monkeypatch.setattr("agent_skill_installer.installer.download_pypi_wheel", fail_download)
+    monkeypatch.setattr("asi_tool.installer.download_pypi_wheel", fail_download)
 
     exit_code = main(
         [
@@ -4059,9 +4059,9 @@ def test_cli_ui_keyboard_interrupt_exits_cleanly(
     capsys,
 ) -> None:
     project = make_project(tmp_path)
-    monkeypatch.setattr("agent_skill_installer.cli.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.cli.running_on_tty", lambda: True)
     monkeypatch.setattr(
-        "agent_skill_installer.cli.complete_with_ui",
+        "asi_tool.cli.complete_with_ui",
         lambda _project, _args: (_ for _ in ()).throw(KeyboardInterrupt),
     )
 
@@ -4103,6 +4103,7 @@ def test_textual_command_radio_arrow_navigation() -> None:
 
     async def run_scenario() -> None:
         async with app.run_test() as pilot:
+            assert app.title == "Agent Stuff Installer (ASI)"
             choice = app.query_one("#choice", RadioSet)
             copy_button = app.query_one("#copy-command", Button)
             command = app.query_one("#command-preview-command", Static)
@@ -4852,7 +4853,7 @@ def test_install_source_choices_offer_bundled_pypi_and_editable(
         dirty=True,
     )
     monkeypatch.setattr(
-        "agent_skill_installer.cli.install_source_metadata",
+        "asi_tool.cli.install_source_metadata",
         lambda _project: metadata,
     )
 
@@ -4898,7 +4899,7 @@ def test_build_no_ui_command_for_mixed_scope_targets(tmp_path: Path) -> None:
 def test_mixed_scope_replacement_preflights_editable_sources_before_mutation(
     tmp_path: Path, monkeypatch,
 ) -> None:
-    from agent_skill_installer import cli as cli_module
+    from asi_tool import cli as cli_module
 
     project = make_project(tmp_path)
     source = project.bundled_skill_source
@@ -4928,7 +4929,7 @@ def test_mixed_scope_replacement_preflights_editable_sources_before_mutation(
 def test_mixed_scope_replacement_is_rejected_before_mutation(
     tmp_path: Path,
 ) -> None:
-    from agent_skill_installer import cli as cli_module
+    from asi_tool import cli as cli_module
 
     project = make_project(tmp_path)
     target = tmp_path / "target"
@@ -5061,7 +5062,7 @@ def test_complete_with_ui_selects_pypi_source(
 ) -> None:
     project = make_project(tmp_path)
     monkeypatch.setattr(
-        "agent_skill_installer.cli.install_source_choices",
+        "asi_tool.cli.install_source_choices",
         lambda _project: [
             {
                 "name": "Bundled skill copy (version 1.2.3, no network)",
@@ -5082,7 +5083,7 @@ def test_complete_with_ui_selects_pypi_source(
         claude_home=None,
     )
     repo = tmp_path / "repo"
-    monkeypatch.setattr("agent_skill_installer.cli.find_ui_repo_root", lambda args: repo)
+    monkeypatch.setattr("asi_tool.cli.find_ui_repo_root", lambda args: repo)
     prompter = ScriptedPrompter("install", "pypi", ["codex"], "repo")
 
     complete_with_ui(project, args, prompter)
@@ -5108,7 +5109,7 @@ def test_complete_with_ui_selects_github_source(
 ) -> None:
     project = make_project(tmp_path)
     monkeypatch.setattr(
-        "agent_skill_installer.cli.install_source_choices",
+        "asi_tool.cli.install_source_choices",
         lambda _project: [
             {"name": "Bundled skill copy", "value": "copy"},
             {"name": "GitHub repository URL", "value": "github"},
@@ -5123,7 +5124,7 @@ def test_complete_with_ui_selects_github_source(
         claude_home=None,
     )
     repo = tmp_path / "repo"
-    monkeypatch.setattr("agent_skill_installer.cli.find_ui_repo_root", lambda args: repo)
+    monkeypatch.setattr("asi_tool.cli.find_ui_repo_root", lambda args: repo)
     prompter = ScriptedPrompter(
         "install",
         "github",
@@ -5177,7 +5178,7 @@ def test_complete_with_ui_escape_goes_back_one_screen(
         editable=False,
     )
     monkeypatch.setattr(
-        "agent_skill_installer.cli.inspect_installations",
+        "asi_tool.cli.inspect_installations",
         lambda _project, **_: [
             InstallationStatus(
                 agent=agent,
@@ -5218,11 +5219,12 @@ def test_complete_with_ui_escape_goes_back_one_screen(
 def test_package_metadata_exposes_generic_console_app() -> None:
     pyproject = Path(__file__).resolve().parents[2].joinpath("pyproject.toml").read_text()
 
-    assert 'name = "agent-skill-installer"' in pyproject
+    assert 'name = "asi-tool"' in pyproject
+    assert 'description = "Agent Stuff Installer (ASI)' in pyproject
     assert f'version = "{__version__}"' in pyproject
     assert "[project.scripts]" in pyproject
-    assert 'asi = "agent_skill_installer.__main__:main"' in pyproject
-    assert 'agent-skill-installer = "agent_skill_installer.legacy:main"' in pyproject
+    assert 'asi = "asi_tool.__main__:main"' in pyproject
+    assert "agent-skill-installer =" not in pyproject
 
 
 def test_python_module_entry_point_shows_generic_help() -> None:
@@ -5230,7 +5232,7 @@ def test_python_module_entry_point_shows_generic_help() -> None:
     src_dir = Path(__file__).resolve().parents[2] / "src"
     env["PYTHONPATH"] = str(src_dir)
     completed = subprocess.run(
-        [sys.executable, "-m", "agent_skill_installer", "--help"],
+        [sys.executable, "-m", "asi_tool", "--help"],
         text=True,
         capture_output=True,
         check=False,
@@ -5238,10 +5240,10 @@ def test_python_module_entry_point_shows_generic_help() -> None:
     )
 
     assert completed.returncode == 0
-    assert "Install or uninstall agent skills from generic sources." in completed.stdout
+    assert "Agent Stuff Installer (ASI)" in completed.stdout
 
     install_help = subprocess.run(
-        [sys.executable, "-m", "agent_skill_installer", "install", "--help"],
+        [sys.executable, "-m", "asi_tool", "install", "--help"],
         text=True,
         capture_output=True,
         check=False,
@@ -5278,8 +5280,8 @@ def test_generic_console_bare_command_uses_interactive_ui(
         args.repo_target = True
         args.repo = repo
 
-    monkeypatch.setattr("agent_skill_installer.__main__.running_on_tty", lambda: True)
-    monkeypatch.setattr("agent_skill_installer.__main__.complete_with_ui", complete)
+    monkeypatch.setattr("asi_tool.__main__.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.__main__.complete_with_ui", complete)
 
     exit_code = generic_main([])
     output = capsys.readouterr()
@@ -5988,7 +5990,7 @@ def test_generic_complete_with_ui_selects_github_url_from_dropdown(
         return archive
 
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         fake_download,
     )
     remember_recent_github_url("https://github.com/example/recent-skill", home=home)
@@ -6093,7 +6095,7 @@ def test_generic_complete_with_ui_validates_github_url_contains_skill(
     with zipfile.ZipFile(archive_path, "w") as archive:
         archive.writestr("demo-main/README.md", "no skill here\n")
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive_path,
     )
     args = Namespace(
@@ -6141,7 +6143,7 @@ def test_generic_complete_with_ui_stops_when_pypi_package_is_missing(
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.build_pypi_wheel",
+        "asi_tool.__main__.build_pypi_wheel",
         missing_package,
     )
     args = Namespace(
@@ -6200,7 +6202,7 @@ def test_generic_complete_with_ui_selects_installed_uninstall_target(
     assert len(args.uninstall_statuses) == 4
     assert prompter.calls == [
         ("select", "What would you like to do?"),
-        ("select", "Skills installed by Agent Skill Installer"),
+        ("select", "Skills installed by Agent Stuff Installer (ASI)"),
         ("checkbox", f"Select targets to uninstall for {project.skill_name}"),
     ]
     assert prompter.previews[0] is None
@@ -6263,7 +6265,7 @@ def test_generic_uninstall_target_labels_github_ref_as_source(
     home = tmp_path / "home"
     archive = make_github_archive(tmp_path / "github.zip")
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
     assert legacy.main(
@@ -6484,7 +6486,7 @@ def test_local_source_forms(source, tmp_path, monkeypatch, capsys) -> None:
 
 @pytest.mark.parametrize("prefix", ["", "file:", "file://"])
 def test_absolute_local_sources(prefix, tmp_path) -> None:
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     args = build_generic_parser().parse_args(["install", prefix + str(tmp_path)])
     generic.prepare_source(args)
@@ -6543,7 +6545,7 @@ def test_invalid_source_rejected_before_install(source, capsys) -> None:
 
 @pytest.mark.parametrize("flag, path", [("--skill-path", "demo.whl"), ("--wheel-file", "demo.zip")])
 def test_preview_preserves_explicit_source_type(flag, path) -> None:
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     parser = legacy.build_parser()
     args = parser.parse_args(["install", flag, path])
@@ -6569,7 +6571,7 @@ def test_legacy_command_warns_even_on_early_exit(flag, capsys) -> None:
 
 @pytest.mark.parametrize("source", ["./--force", "./-demo", "./-demo/subdir"])
 def test_no_ui_preview_preserves_dash_leading_local_source(source: str) -> None:
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     args = build_generic_parser().parse_args(["install", source])
     generic.prepare_source(args)
@@ -6582,7 +6584,7 @@ def test_no_ui_preview_preserves_dash_leading_local_source(source: str) -> None:
 
 
 def test_no_ui_preview_preserves_dash_leading_wheel_source() -> None:
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     args = build_generic_parser().parse_args(["install", "./-dist/demo.whl"])
     generic.prepare_source(args)
@@ -6594,7 +6596,7 @@ def test_no_ui_preview_preserves_dash_leading_wheel_source() -> None:
 
 
 def test_local_source_and_preview_preserve_selection(tmp_path: Path, monkeypatch) -> None:
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / "example").mkdir()
@@ -6929,7 +6931,7 @@ def test_generic_console_installs_all_selected_github_source_skills(
         },
     )
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -6975,7 +6977,7 @@ def test_generic_console_src_skill_matches_single_github_child_directory(
         skills={"skill-one": "github one\n"},
     )
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -7201,7 +7203,7 @@ def test_generic_multi_skill_install_does_not_commit_on_staging_failure(
     repo = make_repo(tmp_path / "repo")
     calls: list[str] = []
     original_stage_install_target = __import__(
-        "agent_skill_installer.__main__",
+        "asi_tool.__main__",
         fromlist=["stage_install_target"],
     ).stage_install_target
 
@@ -7211,7 +7213,7 @@ def test_generic_multi_skill_install_does_not_commit_on_staging_failure(
             raise InstallerError("boom")
         return original_stage_install_target(project, *args, **kwargs)
 
-    monkeypatch.setattr("agent_skill_installer.__main__.stage_install_target", fail_second)
+    monkeypatch.setattr("asi_tool.__main__.stage_install_target", fail_second)
     args = Namespace(
         command="install",
         force=False,
@@ -7254,7 +7256,7 @@ def test_generic_multi_skill_install_reports_all_rollback_cleanup_failures(
 ) -> None:
     source = make_skill_collection(tmp_path / "skills-root", instructions=True)
     repo = make_repo(tmp_path / "repo")
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     def fail_hook(_spec) -> None:
         raise InstallerError("hook install failed")
@@ -7266,9 +7268,9 @@ def test_generic_multi_skill_install_reports_all_rollback_cleanup_failures(
             raise OSError(f"{path.name} cleanup failed")
         original_remove_existing_path(path)
 
-    monkeypatch.setattr("agent_skill_installer.installer.install_hook", fail_hook)
+    monkeypatch.setattr("asi_tool.installer.install_hook", fail_hook)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.remove_existing_path",
+        "asi_tool.installer.remove_existing_path",
         fail_skill_cleanup,
     )
     args = Namespace(
@@ -7408,7 +7410,7 @@ installer:
         return target, digest, "arbiter-client", "2.4.7"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -7460,7 +7462,7 @@ def test_generic_console_installs_github_skill(
     home = tmp_path / "home"
     archive = make_github_archive(tmp_path / "github.zip")
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -7494,7 +7496,7 @@ def test_generic_console_installs_github_skill(
     assert read_install_manifest(
         SkillProject(
             package_name="demo-skill",
-            import_name="agent_skill_installer",
+            import_name="asi_tool",
             version="v2",
             skill_name="demo-skill",
             description="",
@@ -7531,7 +7533,7 @@ installer:
         zip_archive.writestr(f"{root}/skill/pyproject.toml", "[project]\n")
         zip_archive.writestr(f"{root}/skill/bin/arbiter", "#!/bin/sh\n")
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive,
     )
 
@@ -7572,7 +7574,7 @@ def test_generic_console_does_not_remember_failed_github_install(
     with zipfile.ZipFile(archive_path, "w") as archive:
         archive.writestr("demo-main/README.md", "no skill here\n")
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.download_github_archive",
+        "asi_tool.__main__.download_github_archive",
         lambda _source, _download_dir: archive_path,
     )
 
@@ -7800,7 +7802,7 @@ def test_generic_console_reports_pypi_package_version_range_without_wheels(
         )
 
     monkeypatch.setattr(
-        "agent_skill_installer.__main__.build_pypi_wheel",
+        "asi_tool.__main__.build_pypi_wheel",
         fail_build_pypi_wheel,
     )
 
@@ -7878,7 +7880,7 @@ installer:
         return target, digest, "arbiter-client", "2.4.7"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_external_wheel",
+        "asi_tool.installer.build_external_wheel",
         fake_build_external_wheel,
     )
 
@@ -8432,7 +8434,7 @@ def test_wrapper_cli_warns_from_downloaded_wheel_not_bundle(
         return wheel, "2.1.0"
 
     monkeypatch.setattr(
-        "agent_skill_installer.installer.build_pypi_wheel",
+        "asi_tool.installer.build_pypi_wheel",
         fake_build_pypi_wheel,
     )
 
@@ -9005,8 +9007,8 @@ def test_gemini_cli_does_not_prompt_without_hook_declarations(
 ) -> None:
     project = make_project(tmp_path)
     repo = make_repo(tmp_path / "repo")
-    monkeypatch.setattr("agent_skill_installer.cli.running_on_tty", lambda: True)
-    monkeypatch.setattr("agent_skill_installer.__main__.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.cli.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.__main__.running_on_tty", lambda: True)
 
     def unexpected_prompt(_prompt):
         raise AssertionError("hook consent must not be requested without hooks")
@@ -9899,7 +9901,7 @@ installer:
             encoding = "cp1252"
         return original_read_text(path, encoding, *args, **kwargs)
 
-    from agent_skill_installer import installer as installer_module
+    from asi_tool import installer as installer_module
 
     original_apply = installer_module.apply_runtime_hook_plan
 
@@ -9909,7 +9911,7 @@ installer:
 
     monkeypatch.setattr(Path, "read_text", read_text_with_cp1252_default)
     monkeypatch.setattr(
-        "agent_skill_installer.installer.apply_runtime_hook_plan", apply_then_fail
+        "asi_tool.installer.apply_runtime_hook_plan", apply_then_fail
     )
 
     with pytest.raises(InstallerError, match="rolled back changes"):
@@ -10474,7 +10476,7 @@ installer:
 def test_selected_directory_uninstall_uses_install_root(
     tmp_path: Path, agent: str, repo_target: bool
 ) -> None:
-    from agent_skill_installer import __main__ as generic_cli
+    from asi_tool import __main__ as generic_cli
 
     project = make_project(tmp_path)
     target = tmp_path / "directory"
@@ -10564,8 +10566,8 @@ def test_cli_runtime_hook_consent(
     tmp_path, monkeypatch, agent, generic, terminal, no_ui, opt_in, answer, enabled
 ):
     project, config_text = consent_project(tmp_path, agent)
-    monkeypatch.setattr("agent_skill_installer.cli.running_on_tty", lambda: terminal)
-    monkeypatch.setattr("agent_skill_installer.__main__.running_on_tty", lambda: terminal)
+    monkeypatch.setattr("asi_tool.cli.running_on_tty", lambda: terminal)
+    monkeypatch.setattr("asi_tool.__main__.running_on_tty", lambda: terminal)
     prompts = []
 
     def consent(prompt):
@@ -10596,8 +10598,8 @@ def test_cli_runtime_hook_consent(
 @pytest.mark.parametrize("answer", ["no", "yes"])
 def test_tui_runtime_hook_consent(tmp_path, monkeypatch, agent, generic, answer):
     project, config_text = consent_project(tmp_path, agent)
-    monkeypatch.setattr("agent_skill_installer.cli.running_on_tty", lambda: True)
-    monkeypatch.setattr("agent_skill_installer.__main__.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.cli.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.__main__.running_on_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("TUI must use its prompter"))
     repo = make_repo(tmp_path / "repo")
     prompter = ScriptedPrompter([agent], answer)
@@ -10608,7 +10610,7 @@ def test_tui_runtime_hook_consent(tmp_path, monkeypatch, agent, generic, answer)
             "install", str(source), "--copy", "--all-src-skills",
             "--scope", "dir", "--repo", "--target-dir", str(repo),
         ])
-        from agent_skill_installer.__main__ import prepare_source
+        from asi_tool.__main__ import prepare_source
         prepare_source(args)
         complete_generic_with_ui(args, prompter)
         results = run_generic_install(args)
@@ -10618,7 +10620,7 @@ def test_tui_runtime_hook_consent(tmp_path, monkeypatch, agent, generic, answer)
         ])
         args.editable = False
         complete_with_ui(project, args, prompter)
-        from agent_skill_installer.cli import run
+        from asi_tool.cli import run
         results = run(project, args)
     assert len(results) == 1
     assert prompter.choices[-1][0]["value"] == "no"
@@ -10660,10 +10662,10 @@ installer:
         preserved_file.write_text("keep this installation\n")
 
     prompter = ScriptedPrompter("copy", "yes", KeyboardInterrupt())
-    monkeypatch.setattr("agent_skill_installer.cli.running_on_tty", lambda: True)
-    monkeypatch.setattr("agent_skill_installer.__main__.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.cli.running_on_tty", lambda: True)
+    monkeypatch.setattr("asi_tool.__main__.running_on_tty", lambda: True)
 
-    from agent_skill_installer import __main__ as generic_cli
+    from asi_tool import __main__ as generic_cli
 
     monkeypatch.setattr(
         generic_cli,
@@ -10730,7 +10732,7 @@ def test_python_api_runtime_hooks_require_approval(tmp_path, agent, api, approva
     if api == "object":
         result = Installer(project).install([agent], "repo", repo=repo, **kwargs)[0]
     else:
-        from agent_skill_installer.installer import install
+        from asi_tool.installer import install
         result = install(project, [agent], "repo", repo=repo, **kwargs)[0]
     assert (result.skill_dir / "SKILL.md").exists()
     assert runtime_hook_file(repo, agent).exists() == (approval is True)
@@ -10768,7 +10770,7 @@ def test_hook_opt_in_command_preview(tmp_path, generic):
                      agent="all", scope="global", repo=None, force=False,
                      skill_path=tmp_path / "source")
     if generic:
-        from agent_skill_installer.__main__ import build_no_ui_command as preview
+        from asi_tool.__main__ import build_no_ui_command as preview
         command = preview(args)
     else:
         command = build_no_ui_command(make_project(tmp_path), args)
@@ -10849,7 +10851,7 @@ installer:
 
 
 def test_replacement_rolls_back_all_targets_after_removal_failure(tmp_path: Path, monkeypatch) -> None:
-    import agent_skill_installer.installer as module
+    import asi_tool.installer as module
     project = make_project(tmp_path)
     target = tmp_path / "target"
     target.mkdir()
@@ -10905,7 +10907,7 @@ def test_generic_replacement_requires_confirmation_and_old_name(tmp_path: Path, 
 
 @pytest.mark.parametrize("answer", ["no", "yes"])
 def test_replacement_ui_consent_defaults_to_no(monkeypatch, answer: str) -> None:
-    from agent_skill_installer import cli
+    from asi_tool import cli
     monkeypatch.setattr(cli, "running_on_tty", lambda: True)
     class Prompt:
         def select(self, message, choices):
@@ -10926,7 +10928,7 @@ def test_replacement_ui_consent_defaults_to_no(monkeypatch, answer: str) -> None
 def test_replacement_rollback_preserves_old_runtime_hooks_and_source(
     tmp_path: Path, monkeypatch, failure, editable: bool,
 ) -> None:
-    import agent_skill_installer.installer as module
+    import asi_tool.installer as module
     project = project_with_config(tmp_path, """
 installer:
   agents:
@@ -11067,7 +11069,7 @@ def test_multi_agent_staging_failure_cleans_prior_stage(
     tmp_path: Path, monkeypatch,
 ) -> None:
     from types import SimpleNamespace
-    from agent_skill_installer import __main__ as generic
+    from asi_tool import __main__ as generic
 
     project = make_project(tmp_path)
     args = SimpleNamespace(
@@ -11094,8 +11096,8 @@ def test_multi_agent_staging_failure_cleans_prior_stage(
 
 
 def test_replacement_command_previews_retain_explicit_confirmation() -> None:
-    from agent_skill_installer import __main__ as generic
-    from agent_skill_installer import cli
+    from asi_tool import __main__ as generic
+    from asi_tool import cli
     args = legacy.build_parser().parse_args([
         "--no-ui", "install", "--skill-path", ".", "--skill-name", "new",
         "--replace-skill", "old", "--confirm-replacement",

@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agent_skill_installer.config import CONFIG_FILE_NAME, load_installer_config
+from asi_tool.config import CONFIG_FILE_NAME, load_installer_config
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -125,7 +125,7 @@ def test_wheel_skill_example_builds_and_installs(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "agent_skill_installer",
+            "asi_tool",
             "--no-ui",
             "install",
             str(wheel),
@@ -156,7 +156,7 @@ def test_wheel_skill_example_builds_and_installs(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "agent_skill_installer",
+            "asi_tool",
             "--no-ui",
             "uninstall",
             "--skill-name",
@@ -351,3 +351,31 @@ def test_api_install_example_installs_and_uninstalls(tmp_path: Path) -> None:
     assert not ag_skill_dir.exists()
     assert not ag_rule.exists()
     assert not (repo / ".agents").exists()
+
+
+def test_legacy_python_api_warns_and_delegates():
+    result = run_example(
+        [
+            sys.executable,
+            "-Wd",
+            "-c",
+            """
+import agent_skill_installer as old
+import asi_tool
+from agent_skill_installer.cli import main
+from agent_skill_installer.config import InstallerConfig
+from agent_skill_installer.agent_configs.codex import CodexHooks
+from asi_tool.agent_configs.codex import CodexHooks as NewHooks
+
+assert old.Installer is asi_tool.Installer
+assert old.SkillProject is asi_tool.SkillProject
+assert old.__version__ == asi_tool.__version__
+assert main is asi_tool.cli.main
+assert InstallerConfig is asi_tool.InstallerConfig
+assert CodexHooks is NewHooks
+""",
+        ],
+        pythonpath=os.pathsep.join(str(REPO_ROOT / d) for d in ("legacy/src", "src")),
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("DeprecationWarning: agent_skill_installer") == 1

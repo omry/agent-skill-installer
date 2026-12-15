@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and dispatch Agent Skill Installer releases.
+"""Prepare and dispatch Agent Stuff Installer releases.
 
 The default mode is a local dry run. Passing ``publish=true`` prepares the
 release in the working tree, commits and pushes it as the maintainer, and then
@@ -18,14 +18,17 @@ import subprocess
 import sys
 import tempfile
 from typing import Callable, Sequence
-from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.error import HTTPError
+
+if __package__:
+    from . import pypi_release
+else:
+    import pypi_release
 
 from packaging.version import InvalidVersion, Version
 
 
-REPOSITORY = "omry/agent-skill-installer"
-PROJECT_NAME = "agent-skill-installer"
+REPOSITORY = "omry/asi"
 VERSION_PATTERN = re.compile(
     r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:[.a-zA-Z0-9-]+)?"
@@ -34,7 +37,8 @@ COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 NEWS_MARKER = "<!-- TOWNCRIER -->\n"
 RELEASE_PATHS = (
     Path("pyproject.toml"),
-    Path("src/agent_skill_installer/__init__.py"),
+    Path("legacy/pyproject.toml"),
+    Path("src/asi_tool/__init__.py"),
     Path("NEWS.md"),
 )
 
@@ -178,13 +182,15 @@ def replace_one(path: Path, pattern: str, replacement: str) -> None:
 
 
 def set_versions(root: Path, version: str) -> None:
+    for project in ("pyproject.toml", "legacy/pyproject.toml"):
+        replace_one(root / project, r'^version = "[^"]+"$', f'version = "{version}"')
     replace_one(
-        root / "pyproject.toml",
-        r'^version = "[^"]+"$',
-        f'version = "{version}"',
+        root / "legacy/pyproject.toml",
+        r'asi-tool==[^"]+',
+        f"asi-tool=={version}",
     )
     replace_one(
-        root / "src/agent_skill_installer/__init__.py",
+        root / "src/asi_tool/__init__.py",
         r'^__version__ = "[^"]+"$',
         f'__version__ = "{version}"',
     )
@@ -204,7 +210,7 @@ def release_section(news: str, version: str) -> str | None:
         raise ReleaseError("NEWS.md does not contain the Towncrier marker")
     rendered = news.split(NEWS_MARKER, 1)[1]
     pattern = re.compile(
-        r"(?ms)^## Agent Skill Installer "
+        r"(?ms)^## Agent (?:Skill|Stuff) Installer "
         + re.escape(version)
         + r" [(][^)]+[)]\n.*?(?=^## |\Z)"
     )
@@ -298,9 +304,12 @@ def validate_tree(root: Path, version: str, runner: Runner = run) -> None:
     runner((sys.executable, "-m", "pytest", "-q"), root)
     runner((sys.executable, "-m", "build", "--no-isolation"), root)
 
+    runner((sys.executable, "-m", "build", "--no-isolation", "-o", "dist", "legacy"), root)
     distributions = sorted((root / "dist").glob("*"))
-    if not distributions:
-        raise ReleaseError("release build produced no distributions")
+    expected = set().union(*(pypi_release.filenames(project, version)
+                             for project in pypi_release.PROJECTS))
+    if {path.name for path in distributions} != expected:
+        raise ReleaseError(f"expected both wheels and source distributions for {version}")
     runner(
         (
             sys.executable,
@@ -313,43 +322,33 @@ def validate_tree(root: Path, version: str, runner: Runner = run) -> None:
     )
 
     wheels = sorted((root / "dist").glob("*.whl"))
-    if len(wheels) != 1:
-        raise ReleaseError(f"expected one wheel, found {len(wheels)}")
     smoke_venv = root / ".release-smoke"
     runner((sys.executable, "-m", "venv", str(smoke_venv)), root)
     python = smoke_python(smoke_venv)
-    runner((str(python), "-m", "pip", "install", "--no-deps", str(wheels[0])), root)
+    runner((str(python), "-m", "pip", "install", "--no-deps", *map(str, wheels)), root)
     runner(
         (
             str(python),
             "-c",
             "import importlib.metadata as m; "
-            f"assert m.version('{PROJECT_NAME}') == '{version}'",
+            f"assert all(m.version(p) == '{version}' for p in {pypi_release.PROJECTS!r})",
         ),
         root,
     )
 
 
-def pypi_published(version: str) -> bool:
-    url = f"https://pypi.org/pypi/{PROJECT_NAME}/{version}/json"
+def pypi_published(project: str, version: str, *, require_complete: bool = False) -> bool:
     try:
-        with urlopen(url, timeout=15) as response:
-            if response.status != 200:
-                raise ReleaseError(
-                    f"could not verify PyPI release status for {version}: "
-                    f"HTTP {response.status}"
-                )
-            return True
+        if require_complete:
+            return pypi_release.complete(project, version)
+        pypi_release.published(project, version)
+        return True
     except HTTPError as exc:
         if exc.code == 404:
             return False
-        raise ReleaseError(
-            f"could not verify PyPI release status for {version}: HTTP {exc.code}"
-        ) from exc
-    except URLError as exc:
-        raise ReleaseError(
-            f"could not verify PyPI release status for {version}: {exc.reason}"
-        ) from exc
+        raise ReleaseError(f"could not verify PyPI status for {project} {version}: {exc}") from exc
+    except (OSError, ValueError) as exc:
+        raise ReleaseError(f"could not verify PyPI status for {project} {version}: {exc}") from exc
 
 
 @dataclass
@@ -438,9 +437,7 @@ class Vcs:
                 (
                     "sl",
                     "addremove",
-                    "pyproject.toml",
-                    "src/agent_skill_installer/__init__.py",
-                    "NEWS.md",
+                    *map(str, RELEASE_PATHS),
                     "news",
                 ),
                 self.root,
@@ -452,9 +449,7 @@ class Vcs:
                 (
                     "git",
                     "add",
-                    "pyproject.toml",
-                    "src/agent_skill_installer/__init__.py",
-                    "NEWS.md",
+                    *map(str, RELEASE_PATHS),
                     "news",
                 ),
                 self.root,
@@ -599,7 +594,10 @@ def print_dispatch_result(config: ReleaseConfig, commit: str, run_url: str) -> N
 
 def release(root: Path, config: ReleaseConfig) -> None:
     if config.commit:
-        if config.publish and not pypi_published(config.version):
+        if config.publish and not all(
+            pypi_published(project, config.version, require_complete=True)
+            for project in pypi_release.PROJECTS
+        ):
             require_publish_approval(root, verbose=config.verbose)
         print(
             f"Dispatching {'release' if config.publish else 'remote dry run'} "
@@ -609,10 +607,12 @@ def release(root: Path, config: ReleaseConfig) -> None:
         print_dispatch_result(config, config.commit, run_url)
         return
 
-    if pypi_published(config.version):
-        raise ReleaseError(
-            f"{PROJECT_NAME} {config.version} is already published on PyPI"
-        )
+    for project in pypi_release.PROJECTS:
+        if pypi_published(project, config.version):
+            raise ReleaseError(
+                f"{project} {config.version} is already published on PyPI. "
+                "Use commit=<sha> to resume the original release."
+            )
 
     vcs: Vcs | None = None
     if config.publish:

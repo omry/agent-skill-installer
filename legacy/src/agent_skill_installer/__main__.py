@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from .__main__ import command_parsers, run_cli
+from asi_tool.__main__ import command_parsers, run_cli
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,7 +27,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     print(
         "agent-skill-installer: warning: the legacy CLI is deprecated and will be "
-        "removed after several major releases. Migrate to asi. See asi install --help.",
+        "removed in a future release. Install asi-tool and use asi. See asi install --help.",
         file=sys.stderr,
     )
     return run_cli(build_parser(), argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
