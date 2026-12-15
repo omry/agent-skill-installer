@@ -1,1 +1,0 @@
-Install `asi-tool` and use `asi` or import `asi_tool`. The deprecated `agent-skill-installer` package preserves the old command and Python imports during the [migration](https://github.com/omry/asi/blob/main/docs/migration.md).

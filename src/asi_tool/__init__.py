@@ -10,7 +10,7 @@ from .config import (
 )
 from .installer import GithubSource, Installer, InstallerError, SkillProject
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "Installer",

@@ -2,6 +2,19 @@
 
 <!-- TOWNCRIER -->
 
+## Agent Stuff Installer 0.8.0 (2026-12-15)
+
+
+### Features
+
+- Installs for all agents now warn without stopping when `name` or `description` in `SKILL.md` is missing, blank, or a non-string value. ([#10](https://github.com/omry/asi/issues/10))
+- Use `asi list` to see ASI-managed skills by agent and scope, inspect installation details with `asi --verbose list`, or export JSON with `asi list --json`. ([#15](https://github.com/omry/asi/issues/15))
+
+### API changes and deprecations
+
+- Use `asi install` with `github://`, `pypi://`, an explicit local path, or a wheel. Select skills with `--skill`. Only the deprecated `agent-skill-installer` command accepts legacy flags. It warns once per invocation. ([#12](https://github.com/omry/asi/issues/12))
+- Use `asi install --dry-run` to preview files, target paths, hooks, and companion packages for a local directory or wheel without changing the target or running builds. ([#22](https://github.com/omry/asi/issues/22))
+- Install `asi-tool` and use `asi` or import `asi_tool`. The deprecated `agent-skill-installer` package preserves the old command and Python imports during the [migration](https://github.com/omry/asi/blob/main/docs/migration.md). ([#70](https://github.com/omry/asi/issues/70))
 ## Agent Skill Installer 0.7.0 (2026-12-13)
 
 

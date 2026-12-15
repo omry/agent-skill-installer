@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-skill-installer"
-version = "0.7.0"
+version = "0.8.0"
 description = "Deprecated compatibility package for Agent Stuff Installer. Install asi-tool and use asi."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["asi-tool==0.7.0"]
+dependencies = ["asi-tool==0.8.0"]
 
 [project.urls]
 Repository = "https://github.com/omry/asi"
