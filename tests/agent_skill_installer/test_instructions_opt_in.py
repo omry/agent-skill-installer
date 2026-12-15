@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from agent_skill_installer.__main__ import main
-from agent_skill_installer.config import CONFIG_FILE_NAME, InstallerConfig, load_installer_config_text
-from agent_skill_installer.installer import Installer, InstallerError, SkillProject, manifest_path
+from asi_tool.__main__ import main
+from asi_tool.config import CONFIG_FILE_NAME, InstallerConfig, load_installer_config_text
+from asi_tool.installer import Installer, InstallerError, SkillProject, manifest_path
 
 
 AGENTS = ("codex", "claude", "gemini", "antigravity")
@@ -178,7 +178,7 @@ def test_no_instructions_preserves_unrelated_manual_antigravity_rule(project, tm
 
 
 def test_cleanup_rolls_back_with_other_install_changes(project, tmp_path, monkeypatch):
-    import agent_skill_installer.installer as module
+    import asi_tool.installer as module
     target = tmp_path / "target"
     target.mkdir()
     config = {"installer": {"agents": {agent: {"instructions": {

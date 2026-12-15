@@ -1,4 +1,4 @@
-"""Generic installer core for projects that distribute agent skills."""
+"""Python API for Agent Stuff Installer (ASI)."""
 
 from __future__ import annotations
 

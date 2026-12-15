@@ -1,7 +1,7 @@
 # Packaging
 
-This guide is for maintainers who publish skills as Python wheels. For local or
-GitHub-installable skill directories, start with
+This guide covers packaging skills as Python wheels for Agent Stuff Installer
+(ASI). For skills installed from a local directory or GitHub, start with
 [Authoring Skills](authoring-skills.md). For wrapper commands and the Python
 API, see [API And Wrapper CLI](api-and-wrapper-cli.md).
 

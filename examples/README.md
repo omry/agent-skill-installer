@@ -34,7 +34,7 @@ The important files are:
   files in built distributions.
 - `demo-installer/README.md`: package README used by the demo package metadata.
 - `demo-installer/src/demo_agent_skill/cli.py`: creates the `SkillProject` and
-  delegates to `agent_skill_installer.cli.main`.
+  delegates to `asi_tool.cli.main`.
 - `demo-installer/src/demo_agent_skill/skill/SKILL.md`: the bundled skill
   payload.
 

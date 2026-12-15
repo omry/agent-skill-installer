@@ -1,8 +1,8 @@
 # Installing Skills
 
-This guide is for people who want to install a skill for Codex, Claude Code,
-Gemini CLI, or Antigravity. You do not need to create a Python package to use
-the installer.
+Use Agent Stuff Installer (ASI) to install skills for Codex, Claude Code,
+Gemini CLI, or Antigravity. You can install a skill directly from its directory
+without creating a Python package.
 
 Gemini CLI and Antigravity integrations are **experimental**. Antigravity has
 had limited manual testing; Gemini CLI has not yet had manual testing. Check
@@ -43,15 +43,15 @@ or register the plugin's MCP, app, hook, marketplace, or presentation metadata,
 and it does not manage plugin enable/disable state. Use [Codex's plugin workflow](https://developers.openai.com/codex/plugins/build)
 for a reusable Codex plugin, especially when those plugin-level features are
 part of the package. ASI's plugin support remains a separate design question;
-see [issue #14](https://github.com/omry/agent-skill-installer/issues/14).
+see [issue #14](https://github.com/omry/asi/issues/14).
 
 ## Install The Installer
 
 ```bash
-python -m pip install agent-skill-installer
+python -m pip install asi-tool
 ```
 
-The package name stays `agent-skill-installer`. Run the text UI from a terminal with `asi`.
+Run `asi` in a terminal to open the text UI. For existing installs, see the [migration guide](migration.md).
 
 ```bash
 asi
@@ -79,12 +79,12 @@ asi install ./my-skill
 asi install dist/my_skill-1.0-py3-none-any.whl
 ```
 
-Use an explicit path for a local directory. `./awd`, `file:awd`, and
-`file:./awd` select the same local directory. On Unix, `/awd`, `file:/awd`,
-and `file:///awd` all select the absolute path `/awd`. A local path ending
+Use an explicit path for a local directory. `./demo`, `file:demo`, and
+`file:./demo` select the same local directory. On Unix, `/demo`, `file:/demo`,
+and `file:///demo` all select the absolute path `/demo`. A local path ending
 in `.whl` selects a wheel automatically.
 
-Bare names such as `awd` and `owner/repo` are reserved for future repository
+Bare names such as `demo` and `owner/repo` are reserved for future repository
 lookup. ASI reports an error even if a directory with that name exists.
 Use `./owner/repo` for the checkout or `github://owner/repo` for GitHub.
 
@@ -111,8 +111,8 @@ and `--build-from-source` are unavailable in a dry run.
 
 ### Migrating existing scripts
 
-Use `asi` or `python -m agent_skill_installer` with the current syntax.
-Only `agent-skill-installer` accepts the legacy options. It also accepts the
+Use `asi` or `python -m asi_tool` with the current syntax.
+The separate `agent-skill-installer` compatibility package provides the legacy command. It also accepts the
 current syntax and emits one deprecation warning each time it runs.
 
 To migrate a script, update its arguments first, then change the command to
@@ -122,7 +122,7 @@ several major releases.
 | Legacy syntax | Current syntax |
 | --- | --- |
 | `agent-skill-installer` | `asi` |
-| `--skill-path awd` or `--local-repo awd` | `./awd` or `file:awd` |
+| `--skill-path demo` or `--local-repo demo` | `./demo` or `file:demo` |
 | `--wheel-file dist/pkg.whl` or `--wheel dist/pkg.whl` | `dist/pkg.whl` |
 | `--github-url https://github.com/OWNER/REPO --github-ref v1 --github-path skills/a` | `'github://OWNER/REPO/skills/a?ref=v1'` |
 | `--pypi-package demo==1.2` | `'pypi://demo?version=1.2'` |
@@ -471,7 +471,7 @@ point may launch.
 ASI manages standalone native `hooks.json` (Codex and Antigravity) and
 `settings.json` `hooks` (Gemini CLI) entries only; Codex plugin packaging
 and installation is tracked separately in
-[issue #14](https://github.com/omry/agent-skill-installer/issues/14).
+[issue #14](https://github.com/omry/asi/issues/14).
 Reinstalls replace previously owned installs. If an existing skill directory has
 no matching manifest, the installer refuses to replace it unless you pass
 `--force`.

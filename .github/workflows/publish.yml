@@ -1,7 +1,7 @@
 name: Publish
 run-name: >-
   ${{ inputs.publish && 'Publish' || 'Validate' }}
-  agent-skill-installer ${{ inputs.version }} @ ${{ inputs.commit }}
+  asi-tool ${{ inputs.version }} @ ${{ inputs.commit }}
 
 on:
   workflow_dispatch:
@@ -34,28 +34,17 @@ jobs:
     outputs:
       already_published: ${{ steps.pypi.outputs.already_published }}
     steps:
-      - name: Check PyPI
+      - name: Load publication helper from workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Check both PyPI projects
         id: pypi
         env:
           VERSION: ${{ inputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          pypi_url="https://pypi.org/pypi/agent-skill-installer/$VERSION/json"
-          pypi_status="$(curl \
-            --silent \
-            --output /dev/null \
-            --write-out '%{http_code}' \
-            "$pypi_url" || true)"
-          case "$pypi_status" in
-            200) already_published=true ;;
-            404) already_published=false ;;
-            *)
-              echo "::error::could not verify PyPI status for $VERSION (HTTP $pypi_status)"
-              exit 1
-              ;;
-          esac
-          echo "already_published=$already_published" >> "$GITHUB_OUTPUT"
+        run: python tools/pypi_release.py status >> "$GITHUB_OUTPUT"
 
   validate:
     name: Validate release plan
@@ -64,7 +53,6 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       commit: ${{ steps.plan.outputs.commit }}
       tag: ${{ steps.plan.outputs.tag }}
-      already_published: ${{ steps.plan.outputs.already_published }}
     steps:
       - name: Check out exact release commit
         uses: actions/checkout@v6
@@ -139,26 +127,10 @@ jobs:
             fi
           fi
 
-          pypi_url="https://pypi.org/pypi/agent-skill-installer/$VERSION/json"
-          pypi_status="$(curl \
-            --silent \
-            --output /dev/null \
-            --write-out '%{http_code}' \
-            "$pypi_url" || true)"
-          case "$pypi_status" in
-            200) already_published=true ;;
-            404) already_published=false ;;
-            *)
-              echo "::error::could not verify PyPI status for $VERSION (HTTP $pypi_status)"
-              exit 1
-              ;;
-          esac
-
           {
             echo "version=$VERSION"
             echo "commit=$COMMIT"
             echo "tag=v$VERSION"
-            echo "already_published=$already_published"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -167,7 +139,6 @@ jobs:
             echo "- Version: \`$VERSION\`"
             echo "- Commit: \`$COMMIT\`"
             echo "- Publish requested: \`${{ inputs.publish }}\`"
-            echo "- Already on PyPI: \`$already_published\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify prepared release metadata
@@ -188,7 +159,12 @@ jobs:
                   f"pyproject.toml version does not match {expected!r}"
               )
 
-          init = Path("src/agent_skill_installer/__init__.py").read_text()
+          legacy = Path("legacy/pyproject.toml").read_text()
+          if (f'version = "{expected}"' not in legacy
+                  or f'"asi-tool=={expected}"' not in legacy):
+              raise SystemExit("legacy version or dependency pin does not match")
+
+          init = Path("src/asi_tool/__init__.py").read_text()
           match = re.search(r'(?m)^__version__ = "([^"]+)"$', init)
           if match is None or match.group(1) != expected:
               raise SystemExit(f"__version__ does not match {expected!r}")
@@ -210,7 +186,7 @@ jobs:
               raise SystemExit("NEWS.md does not contain the Towncrier marker")
           rendered = notes.split(marker, 1)[1]
           pattern = re.compile(
-              r"(?ms)^## Agent Skill Installer "
+              r"(?ms)^## Agent (?:Skill|Stuff) Installer "
               + re.escape(expected)
               + r" [(][^)]+[)]\n(.*?)(?=^## |\Z)"
           )
@@ -252,7 +228,7 @@ jobs:
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e . pytest build "setuptools>=77"
+          python -m pip install -e . -e ./legacy pytest build "setuptools>=77"
 
       - name: Run tests
         run: python -m pytest tests
@@ -293,26 +269,22 @@ jobs:
       - name: Build wheel and sdist
         run: |
           python -m build
+          python -m build -o dist legacy
           python tools/reproducible_artifacts.py dist "$SOURCE_DATE_EPOCH"
 
       - name: Check distribution metadata
         run: python -m twine check dist/*
 
-      - name: Smoke-install wheel without dependencies
+      - name: Smoke-test both wheels
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           python -m venv smoke-venv
-          smoke-venv/bin/python -m pip install --no-deps dist/*.whl
-          smoke-venv/bin/python - <<'PY'
-          import importlib.metadata
-          import os
-
-          actual = importlib.metadata.version("agent-skill-installer")
-          expected = os.environ["VERSION"]
-          if actual != expected:
-              raise SystemExit(f"installed version {actual!r} != {expected!r}")
-          PY
+          smoke-venv/bin/python -m pip install dist/*.whl
+          smoke-venv/bin/python -m pip check
+          smoke-venv/bin/agent-skill-installer --version | grep -Fx "agent-skill-installer $VERSION"
+          smoke-venv/bin/python -m pip uninstall -y agent-skill-installer
+          smoke-venv/bin/asi --version | grep -Fx "asi $VERSION"
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4
@@ -374,9 +346,12 @@ jobs:
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    env:
+      VERSION: ${{ inputs.version }}
+      COMMIT: ${{ inputs.commit }}
     environment:
       name: pypi
-      url: https://pypi.org/project/agent-skill-installer/
+      url: https://pypi.org/project/asi-tool/
     permissions:
       actions: read
       contents: read
@@ -404,8 +379,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Leave ten minutes for a clear failure before the six-hour job limit.
-          deadline=$((SECONDS + 21000))
+          # Leave time for both uploads and PyPI metadata propagation.
+          deadline=$((SECONDS + 18600))
           while (( SECONDS < deadline )); do
             result="$(gh api \
               --paginate \
@@ -440,43 +415,45 @@ jobs:
           echo "::error::timed out waiting for release validation"
           exit 1
 
-      - name: Check PyPI publication status
-        id: publication
-        env:
-          VERSION: ${{ inputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          pypi_url="https://pypi.org/pypi/agent-skill-installer/$VERSION/json"
-          pypi_status="$(curl \
-            --silent \
-            --output /dev/null \
-            --write-out '%{http_code}' \
-            "$pypi_url" || true)"
-          case "$pypi_status" in
-            200) already_published=true ;;
-            404) already_published=false ;;
-            *)
-              echo "::error::could not verify PyPI status for $VERSION (HTTP $pypi_status)"
-              exit 1
-              ;;
-          esac
-          echo "already_published=$already_published" >> "$GITHUB_OUTPUT"
-
+      - name: Load publication helper from workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools
       - name: Download distributions
-        if: steps.publication.outputs.already_published != 'true'
         uses: actions/download-artifact@v4
         with:
           name: python-package-distributions
           path: dist/
 
-      - name: Publish distributions to PyPI
-        if: steps.publication.outputs.already_published != 'true'
+      - name: Stage missing asi-tool artifacts
+        id: core
+        run: python tools/pypi_release.py stage asi-tool
+
+      - name: Publish asi-tool
+        if: steps.core.outputs.upload == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload/asi-tool/
+
+      - name: Verify asi-tool before publishing the compatibility package
+        run: python tools/pypi_release.py verify asi-tool
+
+      - name: Stage missing compatibility artifacts
+        id: legacy
+        run: python tools/pypi_release.py stage agent-skill-installer
+
+      - name: Publish agent-skill-installer
+        if: steps.legacy.outputs.upload == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload/agent-skill-installer/
 
   release:
     name: Create GitHub Release
     needs:
+      - publication_status
       - validate
       - build
       - publish
@@ -490,7 +467,7 @@ jobs:
           needs.publish.result == 'success' ||
           (
             needs.publish.result == 'skipped' &&
-            needs.validate.outputs.already_published == 'true'
+            needs.publication_status.outputs.already_published == 'true'
           )
         )
       }}
@@ -518,89 +495,8 @@ jobs:
           path: dist/
 
       - name: Verify PyPI artifact provenance
-        timeout-minutes: 11
-        run: |
-          python - <<'PY'
-          from hashlib import sha256
-          from http.client import IncompleteRead
-          import json
-          import os
-          from pathlib import Path
-          import time
-          from urllib.error import HTTPError
-          from urllib.request import urlopen
-
-          version = os.environ["VERSION"]
-          url = (
-              "https://pypi.org/pypi/agent-skill-installer/"
-              f"{version}/json"
-          )
-          local = {
-              path.name: sha256(path.read_bytes()).hexdigest()
-              for path in Path("dist").iterdir()
-              if path.is_file()
-          }
-          if not local:
-              raise SystemExit("No local distributions to verify")
-
-          # PyPI may expose the version before all uploaded files are listed.
-          deadline = time.monotonic() + 600
-          while (remaining := deadline - time.monotonic()) > 0:
-              try:
-                  with urlopen(url, timeout=min(30, remaining)) as response:
-                      release = json.load(response)
-              except json.JSONDecodeError:
-                  reason = "incomplete JSON response"
-              except HTTPError as exc:
-                  if exc.code not in (404, 408, 429) and not 500 <= exc.code < 600:
-                      raise
-                  reason = f"HTTP {exc.code}"
-              except (OSError, IncompleteRead) as exc:
-                  reason = repr(exc)
-              else:
-                  files = release.get("urls")
-                  missing = set()
-                  if files is None:
-                      missing.add("urls")
-                  published = {}
-                  for item in files or []:
-                      filename = item.get("filename")
-                      digest = item.get("digests", {}).get("sha256")
-                      if filename is not None and (
-                          filename not in local
-                          or (digest is not None and local[filename] != digest)
-                      ):
-                          mismatch = (
-                              f"unexpected filename: {filename}"
-                              if filename not in local
-                              else f"conflicting SHA-256 for {filename}"
-                          )
-                          raise SystemExit(
-                              "PyPI artifacts do not match the exact release build: "
-                              f"{mismatch}"
-                          )
-                      if filename is None or digest is None:
-                          missing.add(filename or "filename or SHA-256")
-                          continue
-                      published[filename] = digest
-
-                  if missing:
-                      reason = f"incomplete metadata: missing {sorted(missing)}"
-                  elif published == local:
-                      break
-                  else:
-                      reason = f"missing files: {sorted(local.keys() - published.keys())}"
-
-              print(f"Waiting for PyPI {version}: {reason}", flush=True)
-              time.sleep(max(0, min(10, deadline - time.monotonic())))
-          else:
-              raise SystemExit(
-                  f"Timed out verifying PyPI {version} after 10 minutes ({reason}). "
-                  "Once the files are visible, resume with: "
-                  f"python tools/release.py version={version} "
-                  f"commit={os.environ['COMMIT']} publish=true"
-              )
-          PY
+        timeout-minutes: 21
+        run: python tools/pypi_release.py verify
 
       - name: Extract Towncrier release notes
         env:
@@ -618,16 +514,18 @@ jobs:
               raise SystemExit("NEWS.md does not contain the Towncrier marker")
           rendered = notes.split(marker, 1)[1]
           pattern = re.compile(
-              r"(?ms)^## Agent Skill Installer "
+              r"(?ms)^## (?P<title>Agent (?:Skill|Stuff) Installer "
               + re.escape(version)
-              + r" [(][^)]+[)]\n(.*?)(?=^## |\Z)"
+              + r") [(][^)]+[)]\n(?P<body>.*?)(?=^## |\Z)"
           )
           match = pattern.search(rendered)
-          if match is None or not match.group(1).strip():
+          if match is None or not match["body"].strip():
               raise SystemExit(f"NEWS.md has no release notes for {version}")
           Path(os.environ["RELEASE_NOTES_FILE"]).write_text(
-              match.group(1).strip() + "\n"
+              match["body"].strip() + "\n"
           )
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"RELEASE_TITLE={match['title']}", file=env)
           PY
 
       - name: Create immutable release tag
@@ -651,16 +549,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          title="Agent Skill Installer $VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
               --draft=false \
-              --title "$title" \
+              --title "$RELEASE_TITLE" \
               --notes-file release-notes.md
           else
             gh release create "$TAG" \
               --verify-tag \
               --target "$COMMIT" \
-              --title "$title" \
+              --title "$RELEASE_TITLE" \
               --notes-file release-notes.md
           fi

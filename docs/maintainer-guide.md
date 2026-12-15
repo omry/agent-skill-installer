@@ -1,8 +1,7 @@
 # Maintainer Guide
 
-This guide covers repository maintenance tasks that affect releases and
-publishing. User-facing package and skill authoring docs live in the other
-guides under `docs/`.
+This guide covers releases of Agent Stuff Installer (ASI). Publish `asi-tool`
+first, then the matching `agent-skill-installer` compatibility package.
 
 ## Release Model
 
@@ -18,7 +17,7 @@ Actions workflow:
    creates the GitHub Release from the matching Towncrier section in `NEWS.md`.
 
 The local command makes repository and remote changes only when
-`publish=true` is explicit. The workflow pins every job to the exact release
+`publish=true` is explicit. The workflow builds from the exact release
 commit, rebuilds and verifies the distributions remotely, and cannot publish
 until the `pypi` environment is approved.
 
@@ -38,6 +37,10 @@ python -m pip install --requirement tools/release-requirements.txt
 gh auth status
 ```
 
+Configure both PyPI projects for Trusted Publishing from `omry/asi`, workflow
+`publish.yml`, environment `pypi`. For the first release of `asi-tool`, configure
+a pending publisher. Remove the old repository binding after the rename.
+
 The repository's `pypi` environment must require the intended reviewer and be
 configured as the PyPI Trusted Publisher environment. The publish job fails
 closed before downloading artifacts if that required-reviewer rule is absent.
@@ -47,19 +50,19 @@ closed before downloading artifacts if that required-reviewer rule is absent.
 Run the release tool without `publish=true`:
 
 ```bash
-python tools/release.py version=0.4.0
+python tools/release.py version=0.8.0
 ```
 
 The dry run:
 
 - verifies that the version is not already on PyPI
 - copies the current checkout into a temporary release workspace
-- updates both package version declarations in that workspace
+- updates both package versions, the dependency pin and the Python version constant in that workspace
 - consumes `news/` fragments with Towncrier in that workspace
 - runs the complete test suite
-- builds the wheel and source distribution
+- builds both wheels and source distributions
 - runs `twine check`
-- smoke-installs the wheel without dependencies and verifies its metadata
+- smoke-installs both wheels without dependencies and verifies its metadata
 - prints the exact GitHub Release notes
 
 Successful subprocess output is hidden by default so the command reports only
@@ -67,7 +70,7 @@ its progress, release notes, and result. Pass `verbose=true` to print every
 command and its detailed output; failures always print their captured output:
 
 ```bash
-python tools/release.py version=0.4.0 verbose=true
+python tools/release.py version=0.8.0 verbose=true
 ```
 
 It does not modify the checkout, commit, push, dispatch a workflow, create a
@@ -77,7 +80,7 @@ Use `date=YYYY-MM-DD` only when the Towncrier release date must differ from the
 current UTC date:
 
 ```bash
-python tools/release.py version=0.4.0 date=2026-09-01
+python tools/release.py version=0.8.0 date=2026-12-15
 ```
 
 ## Publish
@@ -85,15 +88,15 @@ python tools/release.py version=0.4.0 date=2026-09-01
 After reviewing a successful dry run, repeat it with `publish=true`:
 
 ```bash
-python tools/release.py version=0.4.0 publish=true
+python tools/release.py version=0.8.0 publish=true
 ```
 
 The command repeats the dry-run checks before changing anything. It then:
 
 - verifies that the `pypi` environment has a required reviewer and links its
   settings page when the approval gate is missing
-- updates `pyproject.toml`
-- updates `src/agent_skill_installer/__init__.py`
+- updates `pyproject.toml` and `legacy/pyproject.toml`
+- updates `src/asi_tool/__init__.py`
 - consumes the news fragments into `NEWS.md`
 - commits those release files as `Prepare <version> release`
 - pushes the release commit directly to `main` using the maintainer's identity
@@ -107,11 +110,11 @@ only after both have succeeded. If GitHub CLI confirms the dispatch but does not
 return the run URL, the command preserves that success and links the Publish
 workflow runs page instead.
 
-The remote workflow verifies that the commit is on `main`, that both version
+The remote workflow verifies that the commit is on `main`, that all version
 declarations and the Towncrier section match, and that no unconsumed news
 fragments remain. It then runs the full Python and operating-system test
-matrix, rebuilds the distributions, runs `twine check`, and smoke-installs the
-wheel.
+matrix, rebuilds the distributions, runs `twine check`, and tests both commands
+and removes the wrapper to check that `asi` still works.
 
 The workflow uses the exact Python and build-tool versions pinned in `tools/`
 and normalizes archive metadata from the release commit timestamp. This makes
@@ -124,8 +127,9 @@ recovery runs skip that no-op approval. Approving early does not publish
 immediately: the approved job waits for the test matrix and verified build to
 succeed before using Trusted Publishing.
 
-After upload, the workflow waits up to 10 minutes for PyPI to list all files
-for that version. It retries metadata reads on temporary failures or missing
+Before uploading the wrapper, the workflow verifies both `asi-tool` files.
+Before tagging, it verifies all four files. Each check waits up to 10 minutes
+per project for PyPI to list the expected files. It retries metadata reads on temporary failures or missing
 files. It never retries the upload. An unexpected filename or a different
 SHA-256 hash stops verification immediately. Only after all files match does
 the workflow create `v<version>` at the exact release commit and create the
@@ -145,7 +149,7 @@ an existing prepared commit without uploading, pass its full SHA:
 
 ```bash
 python tools/release.py \
-  version=0.4.0 \
+  version=0.8.0 \
   commit=<full-40-character-sha>
 ```
 
@@ -154,7 +158,7 @@ commit, add `publish=true`:
 
 ```bash
 python tools/release.py \
-  version=0.4.0 \
+  version=0.8.0 \
   commit=<full-40-character-sha> \
   publish=true
 ```
@@ -163,8 +167,9 @@ Commit recovery does not modify, commit, or push the local checkout. The
 workflow requires the commit to be on `main` and validates its prepared release
 state before continuing.
 
-If the version already exists on PyPI, the workflow skips the upload and
-continues only after the published filenames and SHA-256 hashes exactly match
-the distributions rebuilt from the requested commit. It then performs
+If either package is partially published, resume with the original commit.
+The workflow checks filenames and SHA-256 hashes against the rebuilt files
+and stages only missing artifacts for upload. If both projects already have
+both files, it skips upload approval and verifies the hashes before tagging. It then performs
 exact-commit tag verification and GitHub Release creation or repair. It refuses
 to move an existing version tag to a different commit.

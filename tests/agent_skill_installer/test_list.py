@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from agent_skill_installer import __main__ as cli
-from agent_skill_installer import installer
+from asi_tool import __main__ as cli
+from asi_tool import installer
 
 
 @pytest.fixture
@@ -187,7 +187,7 @@ def test_list_scopes_and_roots(tmp_path, monkeypatch, inventory, marker):
 
 
 def test_list_invalid_targets(monkeypatch, capsys):
-    monkeypatch.setattr("agent_skill_installer.installer.find_repo_root", lambda _: None)
+    monkeypatch.setattr("asi_tool.installer.find_repo_root", lambda _: None)
     assert cli.main(["list", "--scope", "global", "--target-dir", "."]) == 2
     assert "--scope global" in capsys.readouterr().err
     assert cli.main(["list", "--repo"]) == 1

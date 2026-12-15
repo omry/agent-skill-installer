@@ -6,9 +6,9 @@ import zipfile
 
 import pytest
 
-from agent_skill_installer import __main__ as cli
-from agent_skill_installer.config import CONFIG_FILE_NAME
-from agent_skill_installer.installer import _native_command_line
+from asi_tool import __main__ as cli
+from asi_tool.config import CONFIG_FILE_NAME
+from asi_tool.installer import _native_command_line
 
 SKILL = "---\nname: demo\ndescription: Test skill\n---\n"
 INSTRUCTIONS = """installer:
@@ -80,7 +80,7 @@ def preview(tmp_path, monkeypatch, capsys):
             for name in ("stage_install_target", "download_github_archive",
                          "build_pypi_wheel", "local_revision"):
                 patch.setattr(cli, name, unexpected)
-            patch.setattr("agent_skill_installer.installer.build_external_wheel", unexpected)
+            patch.setattr("asi_tool.installer.build_external_wheel", unexpected)
             status = cli.main([*command, *args])
         out, err = capsys.readouterr()
         assert snapshot(tmp_path) == before
