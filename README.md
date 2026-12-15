@@ -6,7 +6,14 @@
 | Status | [![CI](https://github.com/omry/asi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/omry/asi/actions/workflows/ci.yml) [![Publish](https://github.com/omry/asi/actions/workflows/publish.yml/badge.svg)](https://github.com/omry/asi/actions/workflows/publish.yml) |
 | Docs and support | [![Zulip chat](https://img.shields.io/badge/chat-Zulip-2e77d0?logo=zulip)](https://hydra-framework.zulipchat.com/#narrow/channel/agent-skill-installer) |
 
-Use `asi` to install, list, and remove skills for Codex, Claude Code, Gemini CLI,
+**Agent Skill Installer is now Agent Stuff Installer (ASI).** The new name
+reflects plans to expand beyond skills. Near-term goals include installing
+agent plugins and managing `AGENTS.md` instruction files.
+
+Starting with 0.8.0, use the shorter `asi` command in place of
+`agent-skill-installer`. The old command still works but is deprecated.
+
+ASI installs, lists, and removes skills for Codex, Claude Code, Gemini CLI,
 and Antigravity. Install from a local directory, a GitHub repository, PyPI, or
 a wheel file. Skills can include companion packages with native binaries.
 
@@ -51,7 +58,11 @@ python -m pip install asi-tool
 ```
 
 Run `asi` to choose a source interactively or pass the source to `asi install`.
-Upgrading from `agent-skill-installer`? See the [migration guide](https://github.com/omry/asi/blob/main/docs/migration.md) for pip, pipx, uv and Python imports.
+
+Upgrading from `agent-skill-installer`? Your installed skills stay in place.
+The [migration guide](https://github.com/omry/asi/blob/main/docs/migration.md)
+explains how to switch to `asi-tool` with pip, pipx, or uv and how to keep
+older scripts working during the transition.
 
 ```bash
 asi
